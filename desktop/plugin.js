@@ -1255,6 +1255,231 @@ function StatTile({ c, label, value, sub, tint, ms = 0 }) {
   })
 }
 
+function YearGrid({ c, data, style }) {
+  const daily = data.calendar.daily
+  const start = new Date(`${data.calendar.start}T00:00:00`)
+  const offset = (start.getDay() + 6) % 7
+  const max = Math.max(1, ...daily)
+  const weeks = Math.ceil((daily.length + offset) / 7)
+  const peak = data.peaks.day ? data.peaks.day.date : null
+  const cells = []
+  const labels = []
+  for (let i = 0; i < daily.length; i += 1) {
+    const slot = i + offset
+    const week = Math.floor(slot / 7) + 1
+    const value = daily[i]
+    const step = value ? Math.min(4, 1 + Math.floor((value / max) * 4)) : 0
+    const tint = step ? rgba(c.accent, [0, 0.35, 0.55, 0.78, 1][step]) : c.ghost
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+    const iso = isoDay(day)
+    cells.push(jsx('div', {
+      className: 'hw-cell',
+      style: {
+        gridColumn: week, gridRow: (slot % 7) + 1, aspectRatio: '1', background: tint, borderRadius: '22%',
+        boxShadow: iso === peak ? `0 0 0 ${u(0.35)} ${c.ink}` : undefined, ...delay(week * 18)
+      }
+    }, i))
+    if (day.getDate() === 1 && week + 2 <= weeks) {
+      labels.push(jsx('div', {
+        className: 'hw-mono',
+        style: { gridColumn: `${week} / span 4`, gridRow: 8, fontSize: u(1.8), color: c.soft, paddingTop: u(0.8), whiteSpace: 'nowrap' },
+        children: MONTH_SHORT[day.getMonth()]
+      }, `l${i}`))
+    }
+  }
+  return jsx('div', {
+    style: {
+      display: 'grid', gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))`, gap: u(0.32), ...style
+    },
+    children: [...cells, ...labels]
+  })
+}
+
+const CHRONO_WINDOWS = { night: [0, 5], dawn: [5, 9], day: [9, 17], evening: [17, 24] }
+const CLOCK = { core: 9, reach: 25, tick: 38.5, band: 42, numeral: 46.8 }
+const CHRONO_PHRASES = { night: 'between midnight and 5 AM', dawn: 'between 5 and 9 AM', day: 'between 9 AM and 5 PM', evening: 'after 5 PM' }
+
+function hourAngle(hour) {
+  return (hour / 24) * Math.PI * 2 - Math.PI / 2
+}
+
+function arcPath(from, to, r) {
+  const [x1, y1] = polar(50, 50, hourAngle(from), r)
+  const [x2, y2] = polar(50, 50, hourAngle(to), r)
+  const large = (to - from) / 24 > 0.5 ? 1 : 0
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)}A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`
+}
+
+function clockPoints(hourly) {
+  const max = Math.max(1, ...hourly)
+  return hourly.map((value, hour) => polar(50, 50, hourAngle(hour + 0.5), CLOCK.core + CLOCK.reach * (value / max)))
+}
+
+function smoothLoop(points) {
+  const n = points.length
+  const at = i => points[(i + n) % n]
+  const parts = [`M${at(0)[0].toFixed(2)} ${at(0)[1].toFixed(2)}`]
+  for (let i = 0; i < n; i += 1) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6]
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6]
+    parts.push(`C${c1[0].toFixed(2)} ${c1[1].toFixed(2)} ${c2[0].toFixed(2)} ${c2[1].toFixed(2)} ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`)
+  }
+  return `${parts.join('')}Z`
+}
+
+function ClockGlyph({ c, kind }) {
+  if (kind === 'night' || kind === 'evening') {
+    return jsx('path', { d: 'M50 45.6A4.4 4.4 0 1 0 54.1 51.6A3.5 3.5 0 0 1 50 45.6Z', fill: c.ink })
+  }
+  return jsxs('g', {
+    children: [
+      jsx('circle', { cx: 50, cy: 50, r: 2.6, fill: c.ink }),
+      ...Array.from({ length: 8 }, (_, i) => {
+        const [x1, y1] = polar(50, 50, (i / 8) * Math.PI * 2, 3.8)
+        const [x2, y2] = polar(50, 50, (i / 8) * Math.PI * 2, 5)
+        return jsx('line', { x1, y1, x2, y2, stroke: c.ink, strokeWidth: 0.7, strokeLinecap: 'round' }, `ray${i}`)
+      })
+    ]
+  })
+}
+
+function Clock({ c, hourly, peak, chronotype }) {
+  const points = clockPoints(hourly)
+  const window = CHRONO_WINDOWS[chronotype] || CHRONO_WINDOWS.day
+  const peakHour = peak == null ? null : peak + 0.5
+  const tip = peakHour == null ? null : points[peak]
+  const ticks = Array.from({ length: 24 }, (_, hour) => {
+    const major = hour % 6 === 0
+    const [x1, y1] = polar(50, 50, hourAngle(hour), CLOCK.tick - (major ? 1.6 : 0.6))
+    const [x2, y2] = polar(50, 50, hourAngle(hour), CLOCK.tick + 0.9)
+    const lit = hour >= window[0] && hour < window[1]
+    return jsx('line', { x1, y1, x2, y2, stroke: lit ? c.accent : c.ink, strokeOpacity: lit ? 1 : major ? 0.7 : 0.3, strokeWidth: major ? 0.8 : 0.45, strokeLinecap: 'round' }, `tick${hour}`)
+  })
+  const numerals = [[0, '12a'], [6, '6a'], [12, '12p'], [18, '6p']].map(([hour, text]) => {
+    const [x, y] = polar(50, 50, hourAngle(hour), CLOCK.numeral)
+    return jsx('text', { x, y: y + 1.1, textAnchor: 'middle', fill: c.soft, style: { font: `3.1px ${MONO_FONT}`, letterSpacing: '.04em' }, children: text }, `label${hour}`)
+  })
+  return jsxs('svg', {
+    viewBox: '-2 -2 104 104',
+    role: 'img',
+    'aria-label': peak == null ? 'Your day on a 24-hour clock' : `Your day on a 24-hour clock, busiest at ${peak}:00`,
+    style: { width: '100%', height: '100%', maxWidth: u(82), maxHeight: '100%', alignSelf: 'center', overflow: 'visible' },
+    children: [
+      jsx('path', { d: `M${50 - CLOCK.tick} 50A${CLOCK.tick} ${CLOCK.tick} 0 0 1 ${50 + CLOCK.tick} 50Z`, fill: c.ink, fillOpacity: 0.045, className: 'hw-fade' }),
+      jsx('circle', { cx: 50, cy: 50, r: CLOCK.tick, fill: 'none', stroke: c.faint, strokeWidth: 0.3 }),
+      jsx('circle', { cx: 50, cy: 50, r: CLOCK.core, fill: 'none', stroke: c.faint, strokeWidth: 0.3, strokeDasharray: '0.6 1.2' }),
+      jsx('path', { d: arcPath(window[0], window[1], CLOCK.band), fill: 'none', stroke: c.accent, strokeWidth: 1.6, strokeLinecap: 'round', pathLength: 1, className: 'hw-draw', style: { animationDelay: '260ms' } }),
+      ...ticks,
+      ...numerals,
+      jsxs('g', {
+        className: 'hw-bloom',
+        style: { ...HUB_ORIGIN, animationDelay: '340ms' },
+        children: [
+          jsx('path', { d: smoothLoop(points), fill: c.accent, fillOpacity: 0.2, stroke: c.accent, strokeWidth: 0.7, strokeLinejoin: 'round' }),
+          ...points.map(([x, y], hour) => jsx('circle', { cx: x, cy: y, r: hour === peak ? 0 : 0.42, fill: c.ink, fillOpacity: 0.55 }, `dot${hour}`))
+        ]
+      }),
+      peakHour == null ? null : jsxs('g', {
+        className: 'hw-sweep',
+        style: { ...HUB_ORIGIN, transform: `rotate(${(peakHour / 24) * 360}deg)`, animationDelay: '520ms' },
+        children: [
+          jsx('line', { x1: 50, y1: 50 + 3.4, x2: 50, y2: 50 - Math.hypot(tip[0] - 50, tip[1] - 50), stroke: c.ink, strokeWidth: 0.7, strokeLinecap: 'round' }),
+          jsx('circle', { cx: 50, cy: 50 - Math.hypot(tip[0] - 50, tip[1] - 50), r: 1.9, fill: c.accent, stroke: c.deep, strokeWidth: 0.6 }),
+          jsx('circle', { cx: 50, cy: 50 - Math.hypot(tip[0] - 50, tip[1] - 50), r: 3.6, fill: 'none', stroke: c.accent, strokeWidth: 0.35, className: 'hw-ping', style: { transformBox: 'fill-box', transformOrigin: 'center' } })
+        ]
+      }),
+      jsx('circle', { cx: 50, cy: 50, r: 7.2, fill: c.deep, stroke: c.faint, strokeWidth: 0.3 }),
+      jsx(ClockGlyph, { c, kind: chronotype })
+    ]
+  })
+}
+
+function WeekStrip({ c, weekday, favourite }) {
+  const max = Math.max(1, ...weekday)
+  const names = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+  return jsx('div', {
+    role: 'img',
+    'aria-label': 'Messages by day of the week',
+    style: { display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: u(2.2), alignItems: 'end', height: u(17) },
+    children: weekday.map((value, i) => jsxs('div', {
+      style: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: u(1.2), height: '100%' },
+      children: [
+        jsx('div', {
+          className: 'hw-rise-up',
+          style: {
+            width: u(2.6), height: `${Math.max(8, 100 * (value / max)) * 0.72}%`, borderRadius: 99,
+            background: i === favourite ? c.accent : rgba(c.ink, 0.18 + 0.32 * (value / max)),
+            boxShadow: i === favourite ? `0 0 ${u(3)} ${rgba(c.accent, 0.45)}` : 'none',
+            ...delay(620 + i * 60)
+          }
+        }),
+        jsx('span', { className: 'hw-mono', style: { fontSize: u(2.1), lineHeight: 1, color: i === favourite ? c.accent : c.soft }, children: names[i] })
+      ]
+    }, `day${i}`))
+  })
+}
+
+function YearLine({ c, daily, start }) {
+  const weeks = []
+  for (let i = 0; i < daily.length; i += 7) weeks.push(daily.slice(i, i + 7).reduce((sum, value) => sum + value, 0))
+  if (weeks.length < 2 || !weeks.some(Boolean)) return null
+  const max = Math.max(...weeks)
+  const peak = weeks.indexOf(max)
+  const last = weeks.length - 1 - [...weeks].reverse().findIndex(Boolean)
+  const at = i => [(i / (weeks.length - 1)) * 100, 27 - (weeks[i] / max) * 24]
+  const points = weeks.slice(0, last + 1).map((_, i) => at(i))
+  const [endX] = points[points.length - 1]
+  const line = points.map(([x, y], i) => {
+    if (!i) return `M${x.toFixed(2)} ${y.toFixed(2)}`
+    const [px, py] = points[i - 1]
+    const mid = (px + x) / 2
+    return `C${mid.toFixed(2)} ${py.toFixed(2)} ${mid.toFixed(2)} ${y.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)}`
+  }).join('')
+  const [peakX, peakY] = at(peak)
+  const first = start ? new Date(`${start}T12:00:00`) : null
+  const peakDate = first ? new Date(first.getTime() + peak * 7 * 86400000) : null
+  return jsxs('div', {
+    className: 'hw-fade',
+    style: { position: 'relative', marginTop: u(8), height: u(24), ...delay(650) },
+    children: [
+      jsxs('svg', {
+        viewBox: '0 0 100 30',
+        preserveAspectRatio: 'none',
+        role: 'img',
+        'aria-label': 'Messages week by week across the year',
+        style: { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' },
+        children: [
+          jsx('defs', { children: jsxs('linearGradient', { id: `hw-year-${c.key}`, x1: 0, y1: 0, x2: 0, y2: 1, children: [jsx('stop', { offset: '0%', stopColor: c.accent, stopOpacity: 0.38 }), jsx('stop', { offset: '100%', stopColor: c.accent, stopOpacity: 0 })] }) }),
+          jsx('path', { d: `${line}L${endX.toFixed(2)} 30L0 30Z`, fill: `url(#hw-year-${c.key})`, className: 'hw-fade', style: { animationDelay: '900ms' } }),
+          jsx('path', { d: line, fill: 'none', stroke: c.accent, strokeWidth: 1.4, vectorEffect: 'non-scaling-stroke', strokeLinejoin: 'round', pathLength: 1, className: 'hw-draw', style: { animationDelay: '650ms', strokeWidth: 2 } }),
+          jsx('line', { x1: peakX, y1: peakY, x2: peakX, y2: 30, stroke: c.ink, strokeOpacity: 0.35, vectorEffect: 'non-scaling-stroke', strokeDasharray: '2 3' })
+        ]
+      }),
+      jsx('div', { className: 'hw-pop', style: { position: 'absolute', left: `${peakX}%`, top: `${(peakY / 30) * 100}%`, width: u(2.4), height: u(2.4), marginLeft: u(-1.2), marginTop: u(-1.2), borderRadius: 99, background: c.accent, boxShadow: `0 0 0 ${u(0.8)} ${c.deep}, 0 0 ${u(4)} ${c.accent}`, ...delay(1900) } }),
+      peakDate ? jsx('div', {
+        className: 'hw-mono hw-fade',
+        style: { position: 'absolute', top: `calc(${(peakY / 30) * 100}% - ${u(6)})`, left: `${peakX}%`, transform: `translateX(${peakX > 70 ? '-100%' : peakX < 30 ? '0' : '-50%'})`, fontSize: u(2.2), letterSpacing: '.08em', textTransform: 'uppercase', color: c.soft, whiteSpace: 'nowrap', ...delay(2000) },
+        children: `Peak week · ${MONTH_SHORT[peakDate.getMonth()]} ${peakDate.getDate()}`
+      }) : null
+    ]
+  })
+}
+
+function Dots({ c, count, tint }) {
+  const shown = Math.min(count, 30)
+  return jsxs('div', {
+    style: { display: 'flex', flexWrap: 'wrap', gap: u(1.3), maxWidth: u(86) },
+    children: [
+      ...Array.from({ length: shown }, (_, i) => jsx('div', {
+        className: 'hw-pop',
+        style: { width: u(4.2), height: u(4.2), borderRadius: 99, background: tint, ...delay(120 + i * 45) }
+      }, i)),
+      count > shown ? jsx('div', { className: 'hw-mono', style: { color: c.soft, fontSize: u(2.6), alignSelf: 'center' }, children: `+${count - shown}` }) : null
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
