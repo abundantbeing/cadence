@@ -350,5 +350,48 @@ for (const missing of ['models', 'tools', 'shipping', 'agentic', 'projects']) {
 }
 assert(sparseKeys[0] === 'intro' && sparseKeys.at(-1) === 'share', 'intro first and share last')
 
+// --- Test 10: every card size and layout paints without throwing, and no private text is drawn ---
+function recordingContext(drawn) {
+  const gradient = { addColorStop() {} }
+  return new Proxy({}, {
+    get(target, prop) {
+      if (prop in target) return target[prop]
+      if (prop === 'measureText') return text => ({ width: String(text).length * 10 })
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => gradient
+      if (prop === 'fillText' || prop === 'strokeText') return text => drawn.push(String(text))
+      return () => {}
+    },
+    set(target, prop, value) {
+      target[prop] = value
+      return true
+    }
+  })
+}
+const titles = [wrappedFixture.moments.first?.title, wrappedFixture.moments.busiest_session?.title, ...wrappedFixture.projects.top.map(row => row.name)].filter(Boolean)
+for (const size of Object.keys(CARD_SIZES)) {
+  for (const layout of ['bento', 'poster']) {
+    for (const colorway of Object.keys(COLORWAYS)) {
+      const drawn = []
+      const canvas = { width: 0, height: 0, getContext: () => recordingContext(drawn) }
+      assert(paintCard(canvas, { data: wrappedFixture, colorway, layout, size, handle: 'komet' }) === true, `paint ${size} ${layout}`)
+      assert(canvas.width === CARD_SIZES[size].w && canvas.height === CARD_SIZES[size].h, `${size} canvas size`)
+      assert(drawn.some(text => text.includes('WRAPPED')), `${size} ${layout} should carry the Wrapped footer or title`)
+      assert(drawn.includes('CADENCE') && drawn.includes(`WRAPPED ${wrappedFixture.year}`), `${size} ${layout} ${colorway} names the plugin at the bottom: CADENCE · WRAPPED ${wrappedFixture.year}`)
+      const ownText = drawn.filter(text => text !== 'CADENCE')
+      for (const title of titles) {
+        assert(!ownText.some(text => text.toLowerCase().includes(title.toLowerCase())), `${size} ${layout} must not draw "${title}"`)
+      }
+    }
+  }
+}
+assert(paintCard({ getContext: () => null }, { data: wrappedFixture, colorway: 'blue', layout: 'bento', size: 'x' }) === false, 'no canvas context should not throw')
+assert(caption(wrappedFixture).includes('#HermesWrapped'), 'caption should carry the hashtag')
+assert(palette('nope').key === 'blue', 'unknown colorway falls back to blue')
+assert(defaultYear(new Date(2027, 0, 5)) === 2026 && defaultYear(new Date(2026, 11, 2)) === 2026, 'January shows last year')
+assert(defaultYear(new Date(2026, 0, 5)) === FIRST_YEAR, 'January of the launch year never falls back before Hermes')
+assert(otherYearOf(2026, new Date(2026, 11, 2)) === null, 'the launch year has no earlier year to switch to')
+assert(otherYearOf(2027, new Date(2027, 5, 2)) === 2026 && otherYearOf(2026, new Date(2027, 5, 2)) === 2027, 'later years switch between real Hermes years')
+assert(growth({ year: 2026, totals: { messages: 10, previous_year_messages: 4 } }) === null, 'the launch year has nothing to compare against')
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
