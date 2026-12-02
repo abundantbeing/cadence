@@ -4473,6 +4473,137 @@ function SideArrow({ c, side, offset, onClick }) {
   })
 }
 
+function pickerLabel(data, agent) {
+  if (agent) return agent
+  const agents = (data.available_agents || []).length
+  const extra = (data.machines || []).length
+  const who = agents > 1 ? `All ${agents} agents` : 'This machine'
+  return extra ? `${who} · ${extra + 1} machines` : who
+}
+
+function MachinesSheet({ c, data, year, reload, onClose }) {
+  const [routes, setRoutes] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState('')
+  const [fetched, setFetched] = useState(false)
+  const sheetRef = useRef(null)
+  useEffect(() => {
+    let live = true
+    remoteMachines().then(found => { if (live) setRoutes(found) }).catch(() => { if (live) setRoutes([]) })
+    if (sheetRef.current) sheetRef.current.focus({ preventScroll: true })
+    return () => { live = false }
+  }, [])
+  const run = async (label, job) => {
+    setBusy(label)
+    setNote('')
+    try {
+      setNote(await job())
+      await reload()
+    } catch (error) {
+      setNote(error.message)
+    } finally {
+      setBusy('')
+    }
+  }
+  const addAll = () => run('all', async () => {
+    const done = []
+    const failed = []
+    for (const route of routes) {
+      try {
+        const result = await addRemoteMachine(route, year)
+        done.push(result.added)
+      } catch (error) {
+        failed.push(`${route.profile}: ${error.message}`)
+      }
+    }
+    if (done.length) setFetched(true)
+    return [done.length ? `Added ${done.join(', ')}.` : '', failed.length ? `Could not add ${failed.join('; ')}` : ''].filter(Boolean).join(' ')
+  })
+  const remove = name => run(name, async () => {
+    await activity(['wrapped', '--remove', name, '--year', String(year)])
+    return `${name} is no longer counted.`
+  })
+  const copy = text => copyText(text).then(() => setNote('Copied')).catch(error => setNote(error.message))
+  const exportCommand = `hermes cadence wrapped --export --year ${year} > hermes-${year}.json`
+  const addCommand = `hermes cadence wrapped --add hermes-${year}.json`
+  const pill = primary => ({ border: `1px solid ${primary ? c.accent : c.faint}`, background: primary ? c.accent : 'transparent', color: primary ? (c.light ? c.bg : c.deep) : c.ink, minHeight: 36 })
+  const heading = text => jsx('div', { className: 'hw-mono', style: { fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: c.soft }, children: text })
+  const line = (name, detail, action) => jsxs('div', {
+    style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: `1px solid ${c.faint}` },
+    children: [
+      jsx('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: name }),
+      jsx('span', { className: 'hw-mono', style: { fontSize: 11, color: c.soft }, children: detail }),
+      action || null
+    ]
+  }, name)
+  const command = text => jsxs('div', {
+    style: { display: 'flex', gap: 8, alignItems: 'center' },
+    children: [
+      jsx('code', { className: 'hw-mono', style: { flex: 1, minWidth: 0, fontSize: 11, lineHeight: 1.5, padding: '8px 10px', borderRadius: 8, background: c.ghost, overflowWrap: 'anywhere', userSelect: 'text' }, children: text }),
+      jsx('button', { type: 'button', className: 'hw-pill', style: pill(false), onClick: () => copy(text), 'aria-label': `Copy ${text}`, children: 'Copy' })
+    ]
+  })
+  return jsx('div', {
+    className: 'hw-video hw-scroll',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': 'Combine machines',
+    style: { background: rgba(c.deep, 0.985), color: c.ink, justifyContent: 'flex-start', overflowY: 'auto', zIndex: 9, '--hw-thumb': rgba(c.ink, 0.2), '--hw-thumb-hot': c.accent },
+    onClick: event => event.stopPropagation(),
+    onPointerDown: event => event.stopPropagation(),
+    onKeyDown: event => {
+      event.stopPropagation()
+      if (event.key === 'Escape') onClose()
+    },
+    children: jsxs('div', {
+      ref: sheetRef,
+      tabIndex: -1,
+      style: { width: '100%', maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 36, outline: 'none' },
+      children: [
+        jsx('div', { className: 'hw-display', style: { fontSize: 30 }, children: 'Combine machines' }),
+        jsx('div', { className: 'hw-body', style: { fontSize: 13, color: c.soft }, children: 'Count Hermes on your laptop, a VPS or any other computer in this Wrapped. Only totals come across: no chats, titles or project names.' }),
+        jsxs('div', {
+          children: [
+            heading('Counted now'),
+            line('This machine', compact((data.totals.messages || 0) - (data.machines || []).reduce((sum, row) => sum + row.messages, 0))),
+            ...(data.machines || []).map(row => line(row.name, compact(row.messages), jsx('button', { type: 'button', className: 'hw-pill', style: pill(false), disabled: Boolean(busy), onClick: () => remove(row.name), children: busy === row.name ? 'Removing' : 'Remove' }))),
+            ...(data.machines_skipped || []).map(row => line(row.file, 'skipped', jsx('span', { className: 'hw-mono', style: { fontSize: 10, color: c.soft, maxWidth: 160 }, children: row.reason })))
+          ]
+        }),
+        jsxs('div', {
+          style: { display: 'flex', flexDirection: 'column', gap: 8 },
+          children: [
+            heading('Connected in Hermes'),
+            routes === null
+              ? jsx('div', { className: 'hw-body', style: { fontSize: 13, color: c.soft }, children: 'Looking for your other machines…' })
+              : routes.length
+                ? jsxs('div', {
+                    style: { display: 'flex', flexDirection: 'column', gap: 8 },
+                    children: [
+                      jsx('div', { className: 'hw-body', style: { fontSize: 13 }, children: `${routes.length} other ${routes.length === 1 ? 'machine is' : 'machines are'} connected: ${routes.map(route => route.profile).join(', ')}. Each needs Cadence installed.` }),
+                      jsx('button', { type: 'button', className: 'hw-pill', style: { ...pill(true), alignSelf: 'flex-start' }, disabled: Boolean(busy), onClick: addAll, children: busy === 'all' ? 'Adding…' : fetched ? 'Refresh' : routes.length === 1 ? 'Add it' : `Add all ${routes.length}` })
+                    ]
+                  })
+                : jsx('div', { className: 'hw-body', style: { fontSize: 13, color: c.soft }, children: 'No other machines are connected in Hermes. You can still add one by hand.' })
+          ]
+        }),
+        jsxs('div', {
+          style: { display: 'flex', flexDirection: 'column', gap: 8 },
+          children: [
+            heading('By hand'),
+            jsx('div', { className: 'hw-body', style: { fontSize: 13 }, children: '1. On the other machine, run:' }),
+            command(exportCommand),
+            jsx('div', { className: 'hw-body', style: { fontSize: 13 }, children: '2. Copy the file to this machine and run:' }),
+            command(addCommand)
+          ]
+        }),
+        jsx('div', { role: 'status', 'aria-live': 'polite', className: 'hw-mono', style: { minHeight: 16, fontSize: 11, color: c.soft }, children: note }),
+        jsx('button', { type: 'button', className: 'hw-pill', style: { ...pill(false), alignSelf: 'flex-start' }, onClick: onClose, children: 'Done' })
+      ]
+    })
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
