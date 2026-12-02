@@ -1129,6 +1129,132 @@ function fitOrWrap(text, size, floor, width) {
   return { text: breakable(text), style: { fontSize: u(floor), overflowWrap: 'anywhere' } }
 }
 
+function CountUp({ value, duration = 1200, format = fmt }) {
+  const target = Number(value) || 0
+  const [shown, setShown] = useState(() => (reducedMotion() ? target : 0))
+  useEffect(() => {
+    if (reducedMotion() || typeof requestAnimationFrame !== 'function') {
+      setShown(target)
+      return undefined
+    }
+    let frame = 0
+    const started = performance.now()
+    const tick = now => {
+      const t = Math.min(1, (now - started) / duration)
+      setShown(target * (1 - Math.pow(1 - t, 3)))
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, duration])
+  return format(shown)
+}
+
+function Rays({ c, x = 50, y = 110, count = 48, opacity = 0.22 }) {
+  const lines = []
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.PI * 2 * i) / count
+    lines.push(jsx('line', {
+      x1: x, y1: y,
+      x2: x + Math.cos(angle) * 220, y2: y + Math.sin(angle) * 220,
+      stroke: c.ink, strokeWidth: i % 4 === 0 ? 0.35 : 0.14
+    }, i))
+  }
+  return jsx('svg', {
+    'aria-hidden': true,
+    viewBox: '0 0 100 100',
+    preserveAspectRatio: 'xMidYMid slice',
+    style: { position: 'absolute', inset: 0, width: '100%', height: '100%', opacity, pointerEvents: 'none' },
+    children: jsx('g', { className: 'hw-spin', style: { transformOrigin: `${x}% ${y}%`, transformBox: 'view-box' }, children: lines })
+  })
+}
+
+function Rings({ c, opacity = 0.2 }) {
+  return jsx('svg', {
+    'aria-hidden': true,
+    viewBox: '0 0 100 100',
+    preserveAspectRatio: 'xMidYMid slice',
+    style: { position: 'absolute', inset: 0, width: '100%', height: '100%', opacity, pointerEvents: 'none' },
+    children: [18, 30, 42, 54, 66, 78].map((r, i) => jsx('circle', {
+      cx: 50, cy: 52, r, fill: 'none', stroke: c.ink, strokeWidth: 0.18, strokeDasharray: i % 2 ? '0.6 1.4' : undefined
+    }, r))
+  })
+}
+
+function Watermark({ c, text = 'HERMES', top = '62%' }) {
+  return jsx('div', {
+    'aria-hidden': true,
+    className: 'hw-display hw-fade',
+    style: {
+      position: 'absolute', left: '-4%', right: '-4%', top, textAlign: 'center',
+      fontSize: u(27), color: 'transparent', WebkitTextStroke: `1px ${c.faint}`, whiteSpace: 'nowrap', pointerEvents: 'none'
+    },
+    children: text
+  })
+}
+
+function Grain({ c }) {
+  return jsx('div', {
+    'aria-hidden': true,
+    style: {
+      position: 'absolute', inset: 0, pointerEvents: 'none', opacity: c.light ? 0.5 : 0.35,
+      backgroundImage: `radial-gradient(${rgba(c.ink, 0.12)} 0.6px, transparent 0.7px)`,
+      backgroundSize: `${u(1.6)} ${u(1.6)}`
+    }
+  })
+}
+
+function Stage({ children }) {
+  return jsxs('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: `${u(4)} 0` }, children })
+}
+
+function Eyebrow({ c, children }) {
+  return jsx('div', { className: 'hw-eyebrow hw-rise', style: { color: c.soft }, children })
+}
+
+function Big({ c, children, size = 26, fit, room, style, className = 'hw-display hw-pop hw-chroma', ms = 150 }) {
+  const fitted = fit === undefined ? null : { fontSize: fitSize(fit, size, room), whiteSpace: 'nowrap' }
+  return jsx('div', {
+    className,
+    style: { color: c.ink, fontSize: u(size), marginBottom: u(size * 0.08), ...fitted, ...delay(ms), ...style },
+    children
+  })
+}
+
+function Line({ c, children, ms = 300, soft = false, style }) {
+  return jsx('div', {
+    className: 'hw-body hw-rise',
+    style: { color: soft ? c.soft : c.ink, ...delay(ms), ...style },
+    children
+  })
+}
+
+function Bar({ c, share, tint, ms = 0 }) {
+  return jsx('div', {
+    className: 'hw-bar',
+    style: { background: c.ghost },
+    children: jsx('div', {
+      className: 'hw-grow',
+      style: { position: 'absolute', inset: 0, width: `${Math.max(2, Math.min(100, share * 100))}%`, background: tint, borderRadius: 99, ...delay(ms) }
+    })
+  })
+}
+
+function StatTile({ c, label, value, sub, tint, ms = 0 }) {
+  return jsxs('div', {
+    className: 'hw-rise',
+    style: {
+      background: c.tile, border: `1px solid ${c.faint}`, borderRadius: u(2.4), padding: u(3),
+      display: 'flex', flexDirection: 'column', gap: u(1), minWidth: 0, containerType: 'inline-size', ...delay(ms)
+    },
+    children: [
+      jsx('div', { className: 'hw-eyebrow', style: { color: c.soft, fontSize: u(2.1) }, children: label }),
+      jsx('div', { className: 'hw-display', style: { color: tint || c.ink, fontSize: fitSize(value, 9.5), lineHeight: 1, whiteSpace: 'nowrap' }, children: value }),
+      sub ? jsx('div', { className: 'hw-body', style: { color: c.soft, fontSize: u(2.8) }, children: sub }) : null
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
