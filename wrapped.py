@@ -597,3 +597,211 @@ def _agent_entry(tally: _Tally, name: str, before: dict[str, Any]) -> dict[str, 
     }
 
 
+def _collect(
+    year: Optional[int],
+    path: Optional[Path],
+    scope: Optional[str],
+    agent: Optional[str],
+    stores: Optional[list[tuple[str, Path]]],
+    today: date,
+) -> tuple[_Tally, str, list[tuple[str, Path]]]:
+    year = year or today.year
+    if year < FIRST_YEAR:
+        raise board.ActivityError(f"Hermes Agent arrived in {FIRST_YEAR}, so Wrapped starts there")
+    if year > today.year + 1:
+        raise board.ActivityError("year is out of range")
+    if scope is not None and scope not in board.SCOPES:
+        raise board.ActivityError("scope must be 'profile' or 'all'")
+    found: list[tuple[str, Path]] = []
+    if path is None:
+        try:
+            found = board.profile_stores(exclude=()) if stores is None else list(stores)
+        except Exception:
+            found = []
+    if path is not None:
+        chosen_scope = "profile"
+        targets = [("", path)]
+    elif agent:
+        chosen_scope = "agent"
+        targets = [(name, target) for name, target in found if name == agent]
+        if not targets:
+            raise board.ActivityError(f"no agent profile named {agent!r}")
+    elif scope == "profile":
+        chosen_scope = "profile"
+        targets = [("", board.db_path())]
+    else:
+        chosen_scope = "all"
+        targets = board.profile_stores() if stores is None else stores
+        if not targets:
+            raise board.ActivityError("no profile session stores found")
+    tally = _Tally(year)
+    for name, target in targets:
+        prefix = f"{name}/" if chosen_scope == "all" else ""
+        before = _snapshot(tally)
+        tally.store_days = set()
+        try:
+            _read_store(tally, Path(target), prefix)
+        except board.ActivityError:
+            if chosen_scope != "all":
+                raise
+            continue
+        except Exception:
+            if chosen_scope != "all":
+                raise board.ActivityError("could not read the session store")
+            continue
+        if chosen_scope != "profile":
+            tally.profiles.append(name)
+            tally.agents.append(_agent_entry(tally, name, before))
+    return tally, chosen_scope, found
+
+
+def wrapped(
+    *,
+    year: Optional[int] = None,
+    path: Optional[Path] = None,
+    scope: Optional[str] = None,
+    agent: Optional[str] = None,
+    stores: Optional[list[tuple[str, Path]]] = None,
+    today: Optional[date] = None,
+    machines: Optional[Path] = None,
+) -> dict[str, Any]:
+    today = today or date.today()
+    tally, chosen_scope, found = _collect(year, path, scope, agent, stores, today)
+    if chosen_scope == "all" and path is None:
+        folder = machines if machines is not None else machines_dir()
+        if folder is not None:
+            _fold_machines(tally, folder)
+    report = _report(tally, today, chosen_scope)
+    report["available_agents"] = [name for name, _target in found]
+    report["machines"] = tally.machines
+    report["machines_skipped"] = tally.machines_skipped
+    return report
+
+
+def _agents(tally: _Tally) -> list[dict[str, Any]]:
+    total = tally.messages or 1
+    ranked = sorted(tally.agents, key=lambda item: (-item["messages"], item["name"]))
+    return [{**item, "share": round(item["messages"] / total, 4)} for item in ranked]
+
+
+def _report(tally: _Tally, today: date, scope: str) -> dict[str, Any]:
+    run = _longest_run(tally.streak_days)
+    current = board._streaks(tally.streak_days, today)["current"] if tally.year == today.year else 0
+    chronotype = _chronotype(tally.hourly)
+    day_index = _peak(tally.daily)
+    month_index = _peak(tally.monthly)
+    weekday_index = _peak(tally.weekday)
+    hour_index = _peak(tally.hourly)
+    model_total = sum(tally.models.values()) or 1
+    top_models = [
+        {"model": model, "provider": provider, "tokens": int(tokens), "share": round(tokens / model_total, 4)}
+        for (model, provider), tokens in tally.models.most_common(6)
+    ]
+    tool_total = sum(tally.tools.values())
+    top_projects = sorted(
+        ({"name": name, "sessions": stats["sessions"], "messages": stats["messages"]} for name, stats in tally.projects.items()),
+        key=lambda item: (-item["messages"], item["name"]),
+    )[:5]
+    emoji = tally.emoji.most_common(1)
+    mad_day = tally.mad_days.most_common(1)
+    first = tally.first
+    last = tally.last
+    return {
+        "plugin_version": board.PLUGIN_VERSION,
+        "year": tally.year,
+        "scope": scope,
+        "included_profiles": tally.profiles if scope == "all" else None,
+        "agent": tally.profiles[0] if scope == "agent" and tally.profiles else None,
+        "agents": _agents(tally),
+        "generated_on": today.isoformat(),
+        "complete": tally.year < today.year,
+        "empty": tally.messages == 0,
+        "totals": {
+            "messages": tally.messages,
+            "user_messages": tally.user_messages,
+            "assistant_messages": tally.assistant_messages,
+            "sessions": len(tally.sessions) + tally.extra_sessions,
+            "active_days": len(tally.streak_days),
+            "tokens": int(tally.tokens),
+            "tool_calls": tool_total,
+            "previous_year_messages": tally.previous_messages,
+        },
+        "streak": {"longest": run["days"], "start": run["start"], "end": run["end"], "current": current},
+        "calendar": {
+            "start": tally.start.isoformat(),
+            "daily": tally.daily,
+            "monthly": tally.monthly,
+            "hourly": tally.hourly,
+            "weekday": tally.weekday,
+        },
+        "peaks": {
+            "day": None if day_index is None else {
+                "date": (tally.start + timedelta(days=day_index)).isoformat(),
+                "messages": tally.daily[day_index],
+            },
+            "month": None if month_index is None else {
+                "index": month_index, "name": MONTHS[month_index], "messages": tally.monthly[month_index],
+            },
+            "weekday": None if weekday_index is None else {
+                "index": weekday_index, "name": WEEKDAYS[weekday_index], "messages": tally.weekday[weekday_index],
+            },
+            "hour": None if hour_index is None else {
+                "hour": hour_index, "label": board._hour_label(hour_index), "messages": tally.hourly[hour_index],
+            },
+            "chronotype": chronotype,
+        },
+        "models": {"distinct": len({model for model, _provider in tally.models}), "top": top_models},
+        "tools": {
+            "calls": tool_total,
+            "distinct": len(tally.tools),
+            "top": [{"name": name, "calls": calls} for name, calls in tally.tools.most_common(6)],
+        },
+        "shipping": {
+            "commands": tally.commands,
+            **{key: tally.shipping[key] for key in _PATTERNS},
+        },
+        "agentic": {
+            "delegations": tally.tools.get("delegate_task", 0),
+            "subagent_sessions": tally.subagent_sessions,
+            "skills_used": tally.tools.get("skill_view", 0),
+            "skills_written": tally.tools.get("skill_manage", 0),
+            "memories": tally.tools.get("memory", 0),
+            "images": tally.tools.get("image_generate", 0),
+            "videos": tally.tools.get("video_generate", 0),
+            "browser": sum(calls for name, calls in tally.tools.items() if name.startswith("browser")),
+            "searches": sum(calls for name, calls in tally.tools.items() if name in SEARCH_TOOLS),
+            "code_runs": tally.tools.get("execute_code", 0),
+        },
+        "mood": {
+            "mad": tally.mood["mad"],
+            "mad_peak_day": mad_day[0][0] if mad_day else None,
+            "thanks": tally.mood["thanks"],
+            "mad_phrase": _top_phrase(tally.phrases["mad"]),
+            "thanks_phrase": _top_phrase(tally.phrases["thanks"]),
+            "please": tally.mood["please"],
+            "love": tally.mood["love"],
+            "sorry": tally.mood["sorry"],
+            "hermes": tally.mood["hermes"],
+            "keep_going": tally.mood["keep_going"],
+            "questions": tally.questions,
+            "emoji_count": sum(tally.emoji.values()),
+            "top_emoji": emoji[0][0] if emoji else None,
+        },
+        "words": {
+            "total": tally.words,
+            "longest_message": tally.longest_message,
+            "novels": round(tally.words / WORDS_PER_NOVEL, 1),
+        },
+        "projects": {"distinct": len(tally.projects), "top": top_projects},
+        "platforms": [{"source": source, "sessions": count} for source, count in tally.platforms.most_common(6)],
+        "moments": {
+            "longest_stretch": tally.stretch,
+            "busiest_session": tally.busiest,
+            "first": None if first is None else {"date": datetime.fromtimestamp(first[0]).date().isoformat(), "title": first[1]},
+            "last": None if last is None else {"date": datetime.fromtimestamp(last[0]).date().isoformat(), "title": last[1]},
+            "rewinds": tally.rewinds,
+        },
+        "archetype": _archetype(tally, run["days"], chronotype),
+        "ascent": _ascent(tally, run["days"]),
+        "colorways": list(COLORWAYS),
+    }
