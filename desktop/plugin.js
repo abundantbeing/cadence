@@ -3023,6 +3023,93 @@ async function copyText(text) {
   throw new Error('Clipboard is not available here')
 }
 
+function SectionHead({ c, label, aside }) {
+  return jsxs('div', {
+    className: 'hw-mono',
+    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: c.soft },
+    children: [jsx('span', { children: label }), aside ? jsx('span', { style: { color: c.ink }, children: aside }) : null]
+  })
+}
+
+function Picker({ c, options, value, onChange, label, aside }) {
+  return jsxs('div', {
+    style: { display: 'flex', flexDirection: 'column', gap: 8 },
+    children: [
+      jsx(SectionHead, { c, label, aside }),
+      jsx('div', {
+        role: 'radiogroup',
+        'aria-label': label,
+        style: { display: 'flex', flexWrap: 'wrap', gap: 6 },
+        children: options.map(([id, text]) => jsx('button', {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': id === value,
+          className: 'hw-pill',
+          style: {
+            border: `1px solid ${id === value ? c.accent : c.faint}`,
+            background: id === value ? c.accent : 'transparent',
+            color: id === value ? (c.light ? c.bg : c.deep) : c.ink
+          },
+          onClick: event => { event.stopPropagation(); onChange(id) },
+          children: text
+        }, id))
+      })
+    ]
+  })
+}
+
+function ColorChip({ option, width, height, radius, bare = false }) {
+  const look = palette(option.key || option)
+  return jsxs('span', {
+    'aria-hidden': true,
+    style: {
+      position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
+      width, height, borderRadius: radius, flexShrink: 0,
+      background: `radial-gradient(130% 110% at 30% 0%, ${look.bg} 0%, ${look.deep} 100%)`,
+      boxShadow: `inset 0 0 0 1px ${look.faint}`
+    },
+    children: [
+      bare ? jsx('span', {}) : jsx('span', { className: 'hw-display', style: { color: look.ink, fontSize: height * 0.4, lineHeight: 1, padding: `${height * 0.16}px 0 0 ${height * 0.2}px` }, children: 'Aa' }),
+      jsx('span', {
+        style: { display: 'flex', height: Math.max(3, Math.round(height * 0.16)), borderRadius: `0 0 ${radius}px ${radius}px`, overflow: 'hidden' },
+        children: [look.accent, ...look.chips.filter(chip => chip !== look.accent)].slice(0, 4).map((chip, i) => jsx('span', { style: { flex: i ? 1 : 2, background: chip } }, `${chip}${i}`))
+      })
+    ]
+  })
+}
+
+function Swatches({ c, value, onChange }) {
+  return jsxs('div', {
+    style: { display: 'flex', flexDirection: 'column', gap: 8 },
+    children: [
+      jsx(SectionHead, { c, label: 'Color', aside: palette(value).label }),
+      jsx('div', {
+        role: 'radiogroup',
+        'aria-label': 'Color',
+        style: { display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 },
+        children: COLORWAY_ORDER.map(key => {
+          const option = COLORWAYS[key]
+          const chosen = key === value
+          return jsx('button', {
+            type: 'button',
+            role: 'radio',
+            'aria-checked': chosen,
+            'aria-label': option.label,
+            title: option.label,
+            className: 'hw-btn hw-swatch',
+            style: {
+              width: '100%', padding: 0, borderRadius: 9, minHeight: 0, minWidth: 0, display: 'block',
+              outline: `2px solid ${chosen ? c.accent : 'transparent'}`, outlineOffset: -2
+            },
+            onClick: event => { event.stopPropagation(); onChange(key) },
+            children: jsx(ColorChip, { option: key, width: '100%', height: 34, radius: 8 })
+          }, key)
+        })
+      })
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
