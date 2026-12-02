@@ -2668,6 +2668,74 @@ function shapeOf(W, H) {
   return 'story'
 }
 
+function paintHeader(ctx, c, data, W, H, s, handle, m) {
+  const pill = data.archetype.name.toUpperCase()
+  const pillSize = fitFont(ctx, pill, W * 0.3, s * 0.62, MONO_FONT, 600)
+  const pw = ctx.measureText(pill).width + s * 1.2
+  const ph = pillSize + s * 0.6
+  const title = `MY ${data.year} WITH HERMES`
+  const size = fitFont(ctx, title, W - m * 2 - pw - s * 0.8, s * 1.9, DISPLAY_FONT)
+  ctx.fillStyle = c.ink
+  ctx.textBaseline = 'top'
+  ctx.fillText(title, m, m)
+  ctx.font = `500 ${s * 0.48}px ${MONO_FONT}`
+  ctx.fillStyle = c.soft
+  ctx.fillText(handle ? `@${handle.replace(/^@/, '')}` : 'HERMES AGENT · NOUS RESEARCH', m, m + size * 1.02)
+  ctx.font = `600 ${pillSize}px ${MONO_FONT}`
+  ctx.fillStyle = c.accent
+  roundedRect(ctx, W - m - pw, m + s * 0.1, pw, ph, ph / 2)
+  ctx.fill()
+  ctx.fillStyle = c.light ? c.bg : c.deep
+  ctx.textBaseline = 'middle'
+  ctx.fillText(pill, W - m - pw + s * 0.6, m + s * 0.1 + ph / 2)
+  return m + size * 1.02 + s * 0.48 + s * 0.8
+}
+
+const FOOTER_BRAND = 'CADENCE'
+
+function footerParts(data) {
+  const note = agentNote(data).toUpperCase()
+  return { brand: FOOTER_BRAND, edition: `WRAPPED ${data.year}`, right: note ? `${note} · HERMES AGENT` : 'HERMES AGENT' }
+}
+
+function paintFooter(ctx, c, data, W, H, s, m) {
+  const parts = footerParts(data)
+  const glyph = s * 0.3
+  const room = W - m * 2
+  const measure = size => {
+    ctx.font = `700 ${size}px ${MONO_FONT}`
+    const brand = ctx.measureText(parts.brand).width
+    ctx.font = `600 ${size}px ${MONO_FONT}`
+    return { brand, edition: ctx.measureText(parts.edition).width, right: ctx.measureText(parts.right).width }
+  }
+  let size = s * 0.5
+  let w = measure(size)
+  const span = (x, keepRight) => glyph * 1.9 + x.brand + size * 0.9 + x.edition + (keepRight ? size * 1.6 + x.right : 0)
+  let keepRight = true
+  if (span(w, true) > room) {
+    size *= room / span(w, true)
+    if (size < s * 0.36) {
+      keepRight = false
+      size = Math.min(s * 0.5, (s * 0.5 * room) / span(measure(s * 0.5), false))
+    }
+    w = measure(size)
+  }
+  const base = H - m
+  ctx.textBaseline = 'bottom'
+  ctx.fillStyle = c.accent
+  ctx.beginPath()
+  ctx.arc(m + glyph * 0.5, base - size * 0.56, glyph * 0.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.font = `700 ${size}px ${MONO_FONT}`
+  ctx.fillStyle = c.ink
+  ctx.fillText(parts.brand, m + glyph * 1.9, base)
+  ctx.font = `600 ${size}px ${MONO_FONT}`
+  ctx.fillStyle = c.soft
+  ctx.fillText(parts.edition, m + glyph * 1.9 + w.brand + size * 0.9, base)
+  if (keepRight) ctx.fillText(parts.right, W - m - w.right, base)
+  return H - m - s * 0.9
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
