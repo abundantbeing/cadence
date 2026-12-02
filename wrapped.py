@@ -112,6 +112,66 @@ ASCENT_TIERS = (
 COLORWAYS = ("blue", "teal", "ember", "rose", "neon", "verdant", "marble", "nous", "mono", "wing")
 
 
+def _year_bounds(year: int) -> tuple[float, float]:
+    return datetime(year, 1, 1).timestamp(), datetime(year + 1, 1, 1).timestamp()
+
+
+def _seconds(raw: Any) -> Optional[float]:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return board._normalize_unix_seconds(raw)
+
+
+def _range_sql(column: str) -> str:
+    return f"(({column} >= ? AND {column} < ?) OR ({column} >= ? AND {column} < ?))"
+
+
+def _range_params(start: float, end: float) -> tuple[float, float, float, float]:
+    return start, end, start * 1000, end * 1000
+
+
+def _tool_calls(raw: Any) -> list[tuple[str, Any]]:
+    if not raw or not isinstance(raw, str):
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if isinstance(parsed, dict):
+        parsed = [parsed]
+    if not isinstance(parsed, list):
+        return []
+    calls: list[tuple[str, Any]] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        function = item.get("function") if isinstance(item.get("function"), dict) else item
+        name = function.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        arguments = function.get("arguments", function.get("input"))
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except (TypeError, ValueError):
+                arguments = {"command": arguments}
+        calls.append((name, arguments))
+    return calls
+
+
+def _command_text(arguments: Any) -> str:
+    if isinstance(arguments, dict):
+        for key in ("command", "cmd", "script", "input"):
+            value = arguments.get(key)
+            if isinstance(value, str):
+                return value
+            if isinstance(value, list):
+                return " ".join(str(part) for part in value)
+    if isinstance(arguments, str):
+        return arguments
+    return ""
+
+
 _REPEATS = re.compile(r"(\w)\1{2,}")
 _MASKS = (
     (re.compile(r"fuck", re.IGNORECASE), "f**k"),
@@ -143,5 +203,16 @@ def _is_mad(text: str) -> bool:
     if len(letters) >= 8 and sum(1 for ch in letters if ch.isupper()) / len(letters) > 0.8:
         return len(_CAPS_WORD.findall(text)) >= 2
     return text.count("!") >= 3 and "?" in text
+
+
+def _project_name(raw: Any) -> Optional[str]:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    name = Path(raw.strip().rstrip("/\\")).name
+    return name or None
+
+
+def _duration_label(seconds: float) -> str:
+    return board._duration_label(seconds)
 
 
