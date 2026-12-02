@@ -193,5 +193,55 @@ assert(
   `late page mount should not refetch summary (got ${afterLatePageMount}, was ${withChipOnly})`
 )
 
+// --- Test 4: the page explains itself: pressed toggles, plain week line, day detail and the Wrapped banner ---
+{
+  const { WrappedBanner, DayDetail, BANNER_KEY, weekLine, longDay, wrappedSeason } = harness
+  document.body.innerHTML = '<div id="p4"></div>'
+  localStorage.clear()
+  clearQueryCache()
+  const page4 = render(h(ActivityPage), { container: document.getElementById('p4') })
+  await waitFor(() => screen.getByRole('heading', { name: 'Cadence' }))
+  const pressed = [...document.querySelectorAll('#p4 [aria-pressed="true"]')].map(node => node.textContent)
+  assert(pressed.includes('This profile') && pressed.includes('All time') && pressed.includes('Daily'), `toggles must mark the current choice, got ${pressed}`)
+  const range30 = [...document.querySelectorAll('#p4 button')].find(node => node.textContent === '30 days')
+  fireEvent.click(range30)
+  await waitFor(() => assert(range30.getAttribute('aria-pressed') === 'true', '30 days becomes pressed'))
+  page4.unmount()
+
+  const line = weekLine({ this: { tokens: 1200, days: 1 }, last: { tokens: 0, days: 0 } })
+  assert(/across 1 day\./.test(line) && !/1 days/.test(line), `one day reads as singular, got ${line}`)
+  assert(line.endsWith('Last week nothing yet.'), `an empty week says so, got ${line}`)
+  assert(weekLine(null) === '', 'no week data, no line')
+  assert(longDay('2026-09-30').startsWith('Wednesday, September 30'), `long day name, got ${longDay('2026-09-30')}`)
+
+  document.body.innerHTML = '<div id="d4"></div><div id="d5"></div>'
+  const closed = []
+  const empty = render(h(DayDetail, { day: '2026-09-30', query: { isLoading: false, data: { sessions: [] } }, onClose: () => closed.push(1) }), { container: document.getElementById('d4') })
+  screen.getByText('No chats on this day.')
+  fireEvent.click(screen.getByText('Close'))
+  assert(closed.length === 1, 'Close clears the chosen day')
+  empty.unmount()
+  const many = Array.from({ length: 14 }, (_, i) => ({ id: `s${i}`, title: `Chat ${i}`, tokens: 1000, started_at: 0, source: 'cli' }))
+  const full = render(h(DayDetail, { day: '2026-09-30', query: { isLoading: false, data: { sessions: many } }, onClose: () => {} }), { container: document.getElementById('d5') })
+  screen.getByText('and 2 more chats')
+  screen.getByText(/14 chats/)
+  full.unmount()
+
+  assert(wrappedSeason(new Date(2026, 11, 2)) && wrappedSeason(new Date(2027, 0, 20)), 'Wrapped season is December and January')
+  assert(!wrappedSeason(new Date(2026, 5, 1)), 'no banner in June')
+  document.body.innerHTML = '<div id="b3"></div><div id="b4"></div>'
+  localStorage.clear()
+  const off = render(h(WrappedBanner, { now: new Date(2026, 5, 1) }), { container: document.getElementById('b3') })
+  assert(!document.querySelector('#b3').textContent, 'the banner stays away outside the season')
+  off.unmount()
+  const on = render(h(WrappedBanner, { now: new Date(2026, 11, 2) }), { container: document.getElementById('b4') })
+  screen.getByText('Your 2026 with Hermes is ready')
+  fireEvent.click(screen.getByRole('button', { name: 'Hide this until next year' }))
+  assert(localStorage.getItem(BANNER_KEY) === '2026', 'hiding remembers the year')
+  assert(!document.querySelector('#b4').textContent, 'the banner hides at once')
+  on.unmount()
+  localStorage.clear()
+}
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
