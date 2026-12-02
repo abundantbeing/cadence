@@ -2762,6 +2762,178 @@ function paintBento(ctx, c, data, W, H, handle) {
   }
 }
 
+function posterStats(data, c) {
+  const spark = sparkStat(data)
+  const ship = data.shipping || {}
+  const list = [
+    { value: fmt(data.totals.messages), label: 'messages' },
+    { value: `${data.streak.longest}d`, label: 'longest streak' },
+    { value: compact(spark.value), label: spark.label.toLowerCase() }
+  ]
+  if (ship.pushes && ship.commits) list.push({ value: compact(ship.commits), label: 'commits' })
+  else list.push({ value: fmt(data.totals.active_days), label: 'active days' })
+  const lead = moodLead(data.mood)
+  list.push({ value: `${compact(lead.value)}×`, label: lead.label.replace(/^You /, '').toLowerCase() })
+  list.push({ value: data.peaks.hour ? data.peaks.hour.label : '—', label: 'peak hour' })
+  return list.map((item, i) => ({ ...item, tint: c.chips[i % c.chips.length] }))
+}
+
+function paintStatGrid(ctx, c, stats, box, cols, s) {
+  const rows = Math.ceil(stats.length / cols)
+  const cellW = box.w / cols
+  const cellH = box.h / rows
+  const labelSize = Math.min(s * 0.5, cellH * 0.16)
+  const sizes = stats.map(item => fitFont(ctx, item.value, cellW - s * 0.9, Math.min(s * 3, (cellH - labelSize * 2.4) * 1.05), DISPLAY_FONT))
+  stats.forEach((item, i) => {
+    const col = i % cols
+    const row = Math.floor(i / cols)
+    const x = box.x + col * cellW
+    const y = box.y + row * cellH
+    const size = Math.min(...sizes.slice(row * cols, row * cols + cols))
+    const ascent = size * 0.74
+    const baseline = y + (cellH - labelSize * 1.9 - ascent) / 2 + ascent
+    ctx.font = `700 ${size}px ${DISPLAY_FONT}`
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillStyle = item.tint
+    fringeText(ctx, c, item.value, x + s * 0.45, baseline, size)
+    ctx.fillText(item.value, x + s * 0.45, baseline)
+    tileLabel(ctx, c, item.label, x + s * 0.45, baseline + labelSize * 0.7, labelSize)
+    ctx.fillStyle = rgba(c.ink, 0.14)
+    if (col) ctx.fillRect(x, y + cellH * 0.14, Math.max(1, s * 0.04), cellH * 0.72)
+    if (row) ctx.fillRect(x + s * 0.45, y, cellW - s * 0.9, Math.max(1, s * 0.04))
+  })
+}
+
+function paintHalo(ctx, c, cx, cy, radius) {
+  const glow = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 1.35)
+  glow.addColorStop(0, rgba(c.glow || c.accent, 0.34))
+  glow.addColorStop(0.55, rgba(c.glow || c.accent, 0.1))
+  glow.addColorStop(1, rgba(c.glow || c.accent, 0))
+  ctx.fillStyle = glow
+  ctx.fillRect(cx - radius * 1.4, cy - radius * 1.4, radius * 2.8, radius * 2.8)
+}
+
+function paintIdentity(ctx, c, data, box, s, align) {
+  const centre = align === 'center'
+  const at = width => (centre ? box.x + (box.w - width) / 2 : box.x)
+  const leadSize = Math.max(s * 0.5, Math.min(s * 0.62, box.w / 26))
+  ctx.font = `600 ${leadSize}px ${MONO_FONT}`
+  const lead = 'THIS YEAR I WAS'.split('').join(String.fromCharCode(8202))
+  ctx.fillStyle = c.soft
+  ctx.textBaseline = 'top'
+  ctx.fillText(lead, at(ctx.measureText(lead).width), box.y)
+  let y = box.y + leadSize * 1.9
+  const name = data.archetype.name.toUpperCase()
+  const size = fitFont(ctx, name, box.w, box.max, DISPLAY_FONT)
+  const width = ctx.measureText(name).width
+  y = displayText(ctx, name, at(width), y, size, c.accent, c)
+  const tagSize = Math.max(s * 0.56, Math.min(s * 0.78, size * 0.22))
+  ctx.font = `400 ${tagSize}px ${SANS_FONT}`
+  ctx.fillStyle = c.ink
+  ctx.textBaseline = 'top'
+  const lines = wrapLines(ctx, data.archetype.tagline, box.w).slice(0, 2)
+  y += s * 0.5
+  lines.forEach(line => {
+    ctx.fillText(line, at(ctx.measureText(line).width), y)
+    y += tagSize * 1.32
+  })
+  const tier = `ASCENT · ${data.ascent.tier.toUpperCase()}`
+  const tierSize = fitFont(ctx, tier, box.w - s * 1.6, s * 0.62, MONO_FONT, 600)
+  const tw = ctx.measureText(tier).width + s * 1.4
+  const th = tierSize + s * 0.75
+  y += s * 0.55
+  const tx = at(tw)
+  ctx.fillStyle = c.accent
+  roundedRect(ctx, tx, y, tw, th, th / 2)
+  ctx.fill()
+  ctx.fillStyle = c.light ? c.bg : c.deep
+  ctx.textBaseline = 'middle'
+  ctx.fillText(tier, tx + s * 0.7, y + th / 2 + tierSize * 0.04)
+  return y + th
+}
+
+function paintPoster(ctx, c, data, W, H, handle) {
+  const s = Math.min(W, H) / 22
+  const m = s * 1.6
+  const ratio = W / H
+  const shape = ratio >= 1.3 ? 'wide' : ratio >= 0.9 ? 'square' : ratio >= 0.7 ? 'portrait' : 'story'
+  paintRays(ctx, c, W / 2, H * 1.05, Math.hypot(W, H), 72, 0.1)
+  ctx.font = `600 ${s * 0.55}px ${MONO_FONT}`
+  ctx.fillStyle = c.soft
+  ctx.textBaseline = 'top'
+  ctx.fillText(`HERMES WRAPPED ${data.year}`, m, m)
+  if (handle) {
+    const tag = `@${handle.replace(/^@/, '')}`
+    ctx.fillText(tag, W - m - ctx.measureText(tag).width, m)
+  }
+  const top = m + s * 1.4
+  const bottom = paintFooter(ctx, c, data, W, H, s, m) - s * 0.6
+  const stats = posterStats(data, c)
+  if (shape === 'wide') {
+    const radius = Math.min(H * 0.33, W * 0.2)
+    const cx = m + radius * 1.12
+    const cy = (top + bottom) / 2
+    ctx.save()
+    const mark = 'HERMES'
+    const markSize = fitFont(ctx, mark, W * 0.9, H * 0.5, DISPLAY_FONT)
+    ctx.strokeStyle = rgba(c.ink, 0.08)
+    ctx.lineWidth = Math.max(1.5, s * 0.05)
+    ctx.textBaseline = 'alphabetic'
+    ctx.strokeText(mark, W - m - ctx.measureText(mark).width + s, bottom + markSize * 0.08)
+    ctx.restore()
+    paintHalo(ctx, c, cx, cy, radius)
+    paintSigil(ctx, c, data, cx, cy, radius)
+    const x = cx + radius * 1.2
+    const w = W - m - x
+    const end = paintIdentity(ctx, c, data, { x, y: top + s * 0.2, w, max: s * 3.4 }, s, 'left')
+    paintStatGrid(ctx, c, stats.slice(0, 3), { x: x - s * 0.45, y: end + s * 0.9, w: w + s * 0.45, h: bottom - end - s * 0.9 }, 3, s)
+    return
+  }
+  if (shape === 'square') {
+    const end = paintIdentity(ctx, c, data, { x: m, y: top + s * 0.2, w: W - m * 2, max: s * 3 }, s, 'left')
+    const areaTop = end + s * 0.8
+    const radius = Math.min(W * 0.23, (bottom - areaTop) / 2.25)
+    const cx = W - m - radius * 1.1
+    const cy = areaTop + (bottom - areaTop) / 2
+    ctx.save()
+    const mark = 'HERMES'
+    fitFont(ctx, mark, W * 1.05, H * 0.4, DISPLAY_FONT)
+    ctx.strokeStyle = rgba(c.ink, 0.07)
+    ctx.lineWidth = Math.max(1.5, s * 0.05)
+    ctx.textBaseline = 'middle'
+    ctx.strokeText(mark, (W - ctx.measureText(mark).width) / 2, cy)
+    ctx.restore()
+    paintHalo(ctx, c, cx, cy, radius)
+    paintSigil(ctx, c, data, cx, cy, radius)
+    paintStatGrid(ctx, c, stats.slice(0, 3), { x: m - s * 0.45, y: areaTop, w: cx - radius * 1.2 - m, h: bottom - areaTop }, 1, s)
+    return
+  }
+  const story = shape === 'story'
+  const nameMax = s * (story ? 4.2 : shape === 'portrait' ? 3 : 2.6)
+  const sixUp = story || shape === 'portrait'
+  const gridH = story ? s * 8.4 : sixUp ? s * 6.4 : s * 3.6
+  const idH = s * (1.2 + 0.5 + 1.1 + 0.55 + 1.4) + nameMax * 0.82
+  const room = bottom - gridH - s * 1.2 - top - idH
+  const radius = Math.max(s * 1.6, Math.min(W * (story ? 0.33 : 0.2), room / 2.5))
+  const cy = top + Math.max(radius * 1.18, (room - radius * 0.1) / 2)
+  ctx.save()
+  const mark = 'HERMES'
+  fitFont(ctx, mark, W * 1.05, H * 0.4, DISPLAY_FONT)
+  ctx.strokeStyle = rgba(c.ink, 0.07)
+  ctx.lineWidth = Math.max(1.5, s * 0.05)
+  ctx.textBaseline = 'middle'
+  ctx.strokeText(mark, (W - ctx.measureText(mark).width) / 2, cy)
+  ctx.restore()
+  paintHalo(ctx, c, W / 2, cy, radius)
+  paintSigil(ctx, c, data, W / 2, cy, radius)
+  const idTop = cy + radius * 1.22
+  const end = paintIdentity(ctx, c, data, { x: m, y: idTop, w: W - m * 2, max: nameMax }, s, 'center')
+  const gridTop = end + s * (story ? 1.4 : 0.9)
+  const cols = story ? 2 : 3
+  const count = sixUp && bottom - gridTop > s * 5.6 ? 6 : 3
+  paintStatGrid(ctx, c, stats.slice(0, count), { x: m - s * 0.45, y: gridTop, w: W - m * 2 + s * 0.9, h: bottom - gridTop }, cols, s)
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
