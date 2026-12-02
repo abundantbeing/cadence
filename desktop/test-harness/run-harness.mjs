@@ -288,5 +288,22 @@ assert(wrappedCall && wrappedCall.includes('--year') && wrappedCall.includes(Str
 assert(!wrappedCall.includes('--scope'), 'wrapped should leave scope to the CLI default when none is stored')
 assert(document.body.textContent.includes(String(defaultYear())), 'intro should show the year')
 
+// --- Test 5: tapping, keys and the share jump move through slides ---
+const stage = document.querySelector('.hw-stage')
+stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 711, right: 400, bottom: 711 })
+fireEvent.click(stage, { clientX: 380, clientY: 300 })
+await waitFor(() => assert(document.querySelector('[data-slide="messages"]'), 'right tap should advance'))
+fireEvent.click(stage, { clientX: 20, clientY: 300 })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'left tap should go back'))
+fireEvent.keyDown(stage, { key: 'ArrowRight' })
+fireEvent.keyDown(stage, { key: 'ArrowRight' })
+await waitFor(() => assert(document.querySelector('[data-slide="calendar"]'), 'arrow keys should advance'))
+fireEvent.keyDown(stage, { key: 'End' })
+await waitFor(() => assert(document.querySelector('[data-slide="share"]'), 'End should open the share studio'))
+screen.getByText('Save image')
+screen.getByText('Copy caption')
+const progress = document.querySelectorAll('[aria-label^="Go to slide"]')
+assert(progress.length === buildSlides(wrappedFixture).length, 'one progress segment per slide')
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
