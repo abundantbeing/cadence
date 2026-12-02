@@ -3169,6 +3169,548 @@ function easeBack(p) {
   return 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2)
 }
 
+function videoBackdrop(c, W, H) {
+  const layer = document.createElement('canvas')
+  layer.width = W
+  layer.height = H
+  const ctx = layer.getContext('2d')
+  const gradient = ctx.createLinearGradient(0, 0, W, H)
+  gradient.addColorStop(0, c.bg)
+  gradient.addColorStop(1, c.deep)
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, W, H)
+  paintGrain(ctx, c, W, H)
+  return layer
+}
+
+function centreText(ctx, text, W, y, size, tint, c, family = DISPLAY_FONT, weight = 700) {
+  ctx.font = `${weight} ${size}px ${family}`
+  ctx.fillStyle = tint
+  ctx.textBaseline = 'alphabetic'
+  const x = (W - ctx.measureText(text).width) / 2
+  if (family === DISPLAY_FONT) fringeText(ctx, c, text, x, y, size)
+  ctx.fillText(text, x, y)
+}
+
+function centreLabel(ctx, c, text, W, y, size) {
+  ctx.font = `600 ${size}px ${MONO_FONT}`
+  ctx.fillStyle = c.soft
+  ctx.textBaseline = 'alphabetic'
+  const spaced = String(text).toUpperCase().split('').join(String.fromCharCode(8202))
+  ctx.fillText(spaced, (W - ctx.measureText(spaced).width) / 2, y)
+}
+
+function centreBody(ctx, c, text, W, y, size) {
+  ctx.font = `400 ${size}px ${SANS_FONT}`
+  ctx.fillStyle = c.ink
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillText(text, (W - ctx.measureText(text).width) / 2, y)
+}
+
+function bigNumber(ctx, c, text, W, y, maxSize, tint) {
+  const size = fitFont(ctx, text, W * 0.86, maxSize, DISPLAY_FONT)
+  centreText(ctx, text, W, y, size, tint, c)
+  return size
+}
+
+function countUp(value, p) {
+  return Math.round(value * ease(p * 1.25))
+}
+
+const VIDEO_SCENES = {
+  intro(ctx, c, data, W, H, s, p, pulse) {
+    const m = H / 2
+    paintRays(ctx, c, W / 2, m, Math.hypot(W, H) * (0.3 + ease(p) * 0.7), 48, 0.08 + pulse * 0.06)
+    centreLabel(ctx, c, 'Hermes Wrapped', W, m - s * 4.2, s * 0.75)
+    bigNumber(ctx, c, String(data.year), W, m + s * 2.4, s * 7.5 * (0.6 + easeBack(p * 1.6) * 0.4), c.ink)
+    if (p > 0.35) centreBody(ctx, c, 'Your year with Hermes Agent', W, m + s * 4.4, s * 0.95)
+    if (p > 0.55) centreLabel(ctx, c, agentCount(data) > 1 ? `across all ${agentCount(data)} of your agents` : 'one agent, one whole year', W, m + s * 5.7, s * 0.55)
+  },
+  messages(ctx, c, data, W, H, s, p) {
+    const m = H / 2
+    centreLabel(ctx, c, 'You sent Hermes', W, m - s * 3.6, s * 0.7)
+    bigNumber(ctx, c, fmt(countUp(data.totals.messages, p)), W, m + s * 2, s * 6, c.accent)
+    centreLabel(ctx, c, 'messages', W, m + s * 3.5, s * 0.7)
+    if (p > 0.5) centreBody(ctx, c, `${fmt(data.totals.sessions)} sessions · ${fmt(data.totals.active_days)} active days`, W, m + s * 5.1, s * 0.85)
+  },
+  calendar(ctx, c, data, W, H, s, p) {
+    const m = H / 2
+    const daily = data.calendar.daily
+    const start = new Date(`${data.calendar.start}T00:00:00`)
+    const offset = (start.getDay() + 6) % 7
+    const weeks = Math.ceil((daily.length + offset) / 7)
+    const rows = H > W * 1.2 ? 2 : 1
+    const across = Math.ceil(weeks / rows)
+    const cell = Math.min((W * 0.86) / across, s * 0.9)
+    const bandH = cell * 7
+    const blockH = rows * bandH + (rows - 1) * cell * 1.4
+    const left = (W - cell * across) / 2
+    const top = m - blockH / 2 + s * 0.8
+    const max = Math.max(1, ...daily)
+    const shown = Math.floor(daily.length * ease(p * 1.3))
+    for (let i = 0; i < daily.length; i += 1) {
+      const slot = i + offset
+      const week = Math.floor(slot / 7)
+      const band = Math.min(rows - 1, Math.floor(week / across))
+      const value = i < shown ? daily[i] : 0
+      const step = value ? Math.min(4, 1 + Math.floor((value / max) * 4)) : 0
+      ctx.fillStyle = step ? rgba(c.accent, [0, 0.32, 0.55, 0.78, 1][step]) : rgba(c.ink, 0.07)
+      ctx.fillRect(left + (week - band * across) * cell, top + band * (bandH + cell * 1.4) + (slot % 7) * cell, cell * 0.82, cell * 0.82)
+    }
+    centreLabel(ctx, c, `Your ${data.year} in Hermes`, W, top - s * 3.9, s * 0.7)
+    bigNumber(ctx, c, `${fmt(countUp(data.totals.active_days, p))} days`, W, top - s * 1.1, s * 2.6, c.ink)
+    const month = data.peaks.month
+    if (p > 0.5 && month) centreBody(ctx, c, `Busiest month: ${month.name}`, W, top + blockH + s * 1.7, s * 0.9)
+  },
+  hour(ctx, c, data, W, H, s, p, pulse) {
+    const hourly = data.calendar.hourly || []
+    const tall = H > W * 1.2
+    const radius = s * (tall ? 6.4 : 4.4)
+    const cx = W / 2
+    const cy = H / 2 - s * (tall ? 3.6 : 2.8)
+    const k = radius / CLOCK.tick
+    const peak = data.peaks.hour ? data.peaks.hour.hour : -1
+    const window = CHRONO_WINDOWS[data.peaks.chronotype.key] || CHRONO_WINDOWS.day
+    const grow = ease(Math.min(1, p * 1.6))
+    const map = ([x, y]) => [cx + (x - 50) * k * grow, cy + (y - 50) * k * grow]
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = rgba(c.ink, 0.18)
+    ctx.lineWidth = Math.max(1, s * 0.05)
+    ctx.beginPath()
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+    ctx.stroke()
+    for (let hour = 0; hour < 24; hour += 1) {
+      const lit = hour >= window[0] && hour < window[1]
+      const major = hour % 6 === 0
+      const angle = hourAngle(hour)
+      ctx.strokeStyle = lit ? c.accent : rgba(c.ink, major ? 0.7 : 0.3)
+      ctx.lineWidth = Math.max(1.5, s * (major ? 0.13 : 0.08))
+      ctx.beginPath()
+      ctx.moveTo(cx + Math.cos(angle) * (radius - s * (major ? 0.28 : 0.1)), cy + Math.sin(angle) * (radius - s * (major ? 0.28 : 0.1)))
+      ctx.lineTo(cx + Math.cos(angle) * (radius + s * 0.15), cy + Math.sin(angle) * (radius + s * 0.15))
+      ctx.stroke()
+    }
+    ctx.strokeStyle = c.accent
+    ctx.lineWidth = Math.max(3, s * 0.28)
+    ctx.beginPath()
+    ctx.arc(cx, cy, CLOCK.band * k, hourAngle(window[0]), hourAngle(window[0]) + (hourAngle(window[1]) - hourAngle(window[0])) * ease(Math.min(1, p * 1.3)))
+    ctx.stroke()
+    if (hourly.length === 24) {
+      const points = clockPoints(hourly).map(map)
+      const n = points.length
+      const at = i => points[(i + n) % n]
+      ctx.beginPath()
+      ctx.moveTo(at(0)[0], at(0)[1])
+      for (let i = 0; i < n; i += 1) {
+        const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
+        ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
+      }
+      ctx.closePath()
+      ctx.fillStyle = rgba(c.accent, 0.2)
+      ctx.fill()
+      ctx.strokeStyle = c.accent
+      ctx.lineWidth = Math.max(2, s * 0.12)
+      ctx.stroke()
+      if (peak >= 0) {
+        const turn = ease(Math.min(1, Math.max(0, (p - 0.15) * 1.8)))
+        const angle = hourAngle((peak + 0.5) * turn)
+        const reach = Math.hypot(points[peak][0] - cx, points[peak][1] - cy)
+        ctx.strokeStyle = c.ink
+        ctx.lineWidth = Math.max(2, s * 0.12)
+        ctx.beginPath()
+        ctx.moveTo(cx, cy)
+        ctx.lineTo(cx + Math.cos(angle) * reach, cy + Math.sin(angle) * reach)
+        ctx.stroke()
+        ctx.fillStyle = c.accent
+        ctx.beginPath()
+        ctx.arc(cx + Math.cos(angle) * reach, cy + Math.sin(angle) * reach, s * 0.32 * (1 + pulse * 0.15), 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    ctx.fillStyle = c.deep
+    ctx.strokeStyle = c.ink
+    ctx.lineWidth = Math.max(2, s * 0.1)
+    ctx.beginPath()
+    ctx.arc(cx, cy, s * 0.42 * grow, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.lineCap = 'butt'
+    const below = cy + radius * 1.2 + s * (tall ? 1.8 : 1.4)
+    centreLabel(ctx, c, 'Your peak hour', W, below, s * 0.7)
+    bigNumber(ctx, c, data.peaks.hour ? data.peaks.hour.label : '—', W, below + s * 3.2, s * 3.4 * (1 + pulse * 0.03), c.accent)
+    if (p > 0.4) centreBody(ctx, c, data.peaks.chronotype.label, W, below + s * 4.7, s * 0.95)
+  },
+  shipping(ctx, c, data, W, H, s, p) {
+    const m = H / 2
+    const ship = data.shipping
+    const lead = ship.pushes ? ['git pushes', ship.pushes] : ['commits', ship.commits]
+    centreLabel(ctx, c, 'Shipped with Hermes', W, m - s * 3.6, s * 0.7)
+    bigNumber(ctx, c, fmt(countUp(lead[1], p)), W, m + s * 2, s * 6, c.chips[1] || c.accent)
+    centreLabel(ctx, c, lead[0], W, m + s * 3.5, s * 0.7)
+    const rest = []
+    if (ship.pushes && ship.commits) rest.push(`${fmt(ship.commits)} commits`)
+    if (ship.prs) rest.push(`${fmt(ship.prs)} PRs`)
+    if (ship.tests) rest.push(`${fmt(ship.tests)} test runs`)
+    if (p > 0.45 && rest.length) centreBody(ctx, c, rest.slice(0, 2).join(' · '), W, m + s * 5.1, s * 0.9)
+  },
+  mood(ctx, c, data, W, H, s, p) {
+    const m = H / 2
+    const lead = moodLead(data.mood)
+    const shake = lead.tone === 'mad' && p < 0.5
+    ctx.save()
+    ctx.translate(shake ? Math.sin(p * 90) * s * 0.25 * (1 - p * 2) : 0, 0)
+    centreLabel(ctx, c, lead.label, W, m - s * 3.6, s * 0.7)
+    bigNumber(ctx, c, `${fmt(countUp(lead.value, p))}×`, W, m + s * 2.2, s * 6.5, (lead.tone === 'kind' ? c.chips[0] : c.chips[2]) || c.accent)
+    ctx.restore()
+    if (p > 0.5) centreBody(ctx, c, lead.note, W, m + s * 4, s * 0.95)
+  },
+  model(ctx, c, data, W, H, s, p) {
+    const m = H / 2
+    const lead = data.models.top[0]
+    const name = lead.model.toUpperCase()
+    centreLabel(ctx, c, 'Your most-used model', W, m - s * 3, s * 0.7)
+    bigNumber(ctx, c, name.slice(0, Math.ceil(name.length * ease(p * 1.8))), W, m + s * 0.6, s * 3.6, c.chips[4] || c.ink)
+    const barW = Math.min(W * 0.7, s * 16)
+    const x = (W - barW) / 2
+    ctx.fillStyle = rgba(c.ink, 0.12)
+    roundedRect(ctx, x, m + s * 1.6, barW, s * 0.5, s * 0.25)
+    ctx.fill()
+    ctx.fillStyle = c.accent
+    roundedRect(ctx, x, m + s * 1.6, Math.max(s * 0.5, barW * lead.share * ease(p * 1.4)), s * 0.5, s * 0.25)
+    ctx.fill()
+    if (p > 0.4) centreBody(ctx, c, `${Math.round(lead.share * 100)}% of your tokens · ${data.models.distinct} models in all`, W, m + s * 3.6, s * 0.85)
+  },
+  pantheon(ctx, c, data, W, H, s, p) {
+    const rows = (data.agents || []).slice(0, 5)
+    const badges = superlatives(data.agents || [])
+    const width = Math.min(W * 0.84, s * 18)
+    const x = (W - width) / 2
+    const rowH = Math.min(s * 2.4, (H * 0.5) / rows.length)
+    const blockH = s * 4.4 + rows.length * rowH
+    const head = H / 2 - blockH / 2
+    centreLabel(ctx, c, 'Your pantheon', W, head + s * 0.7, s * 0.7)
+    bigNumber(ctx, c, `${agentCount(data)} agents`, W, head + s * 3.4, s * 2.8, c.ink)
+    const top = head + s * 4.4
+    const max = Math.max(1, ...rows.map(row => row.messages))
+    rows.forEach((row, i) => {
+      const local = ease((p - i * 0.08) * 2.2)
+      if (local <= 0) return
+      const y = top + i * rowH
+      ctx.globalAlpha = local
+      ctx.font = `700 ${rowH * 0.42}px ${DISPLAY_FONT}`
+      ctx.fillStyle = c.ink
+      ctx.textBaseline = 'alphabetic'
+      ctx.fillText(row.name.toUpperCase(), x + (1 - local) * s * 2, y + rowH * 0.42)
+      const badge = badges[row.name]
+      if (badge) {
+        ctx.font = `600 ${rowH * 0.2}px ${MONO_FONT}`
+        ctx.fillStyle = c.chips[i % c.chips.length]
+        const text = badge.toUpperCase()
+        ctx.fillText(text, x + width - ctx.measureText(text).width, y + rowH * 0.38)
+      }
+      ctx.fillStyle = rgba(c.ink, 0.1)
+      ctx.fillRect(x, y + rowH * 0.55, width, rowH * 0.14)
+      ctx.fillStyle = c.chips[i % c.chips.length]
+      ctx.fillRect(x, y + rowH * 0.55, width * (row.messages / max) * local, rowH * 0.14)
+      ctx.globalAlpha = 1
+    })
+  },
+  sigil(ctx, c, data, W, H, s, p, pulse) {
+    const radius = s * 6
+    const cx = W / 2
+    const cy = H / 2 - s * 1.6
+    const glow = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 1.4)
+    glow.addColorStop(0, rgba(c.glow || c.accent, 0.3 + pulse * 0.1))
+    glow.addColorStop(1, rgba(c.glow || c.accent, 0))
+    ctx.fillStyle = glow
+    ctx.fillRect(cx - radius * 1.5, cy - radius * 1.5, radius * 3, radius * 3)
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.arc(cx, cy, radius * 1.4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ease(p * 1.4))
+    ctx.closePath()
+    ctx.clip()
+    ctx.translate(cx, cy)
+    ctx.rotate((1 - ease(p)) * -0.6)
+    paintSigil(ctx, c, data, 0, 0, radius)
+    ctx.restore()
+    centreLabel(ctx, c, 'Your sigil', W, cy + radius * 1.4, s * 0.7)
+    if (p > 0.4) centreBody(ctx, c, 'Drawn from your hours and days. Nobody else has this one.', W, cy + radius * 1.4 + s * 1.5, Math.min(s * 0.9, W / 34))
+  },
+  archetype(ctx, c, data, W, H, s, p, pulse) {
+    const m = H / 2
+    paintRays(ctx, c, W / 2, m, Math.hypot(W, H), 64, 0.06 + pulse * 0.08)
+    centreLabel(ctx, c, 'This year you were', W, m - s * 3.2, s * 0.75)
+    if (p > 0.12) {
+      const name = data.archetype.name.toUpperCase()
+      const size = fitFont(ctx, name, W * 0.88, s * 5.4, DISPLAY_FONT) * (1.5 - easeBack((p - 0.12) * 3) * 0.5)
+      ctx.save()
+      ctx.globalAlpha = Math.min(1, (p - 0.12) * 6)
+      centreText(ctx, name, W, m + s * 1.6, size, c.accent, { ...c, chroma: true })
+      ctx.restore()
+    }
+    if (p > 0.45) {
+      ctx.font = `400 ${s * 0.9}px ${SANS_FONT}`
+      wrapLines(ctx, data.archetype.tagline, W * 0.8).slice(0, 2).forEach((line, i) => centreBody(ctx, c, line, W, m + s * 3.5 + i * s * 1.25, s * 0.9))
+    }
+  },
+  ascent(ctx, c, data, W, H, s, p) {
+    const a = data.ascent
+    const tall = H > W * 1.2
+    const tiers = a.tiers
+    const reached = a.tier_index
+    const points = ascentPoints(tiers.length)
+    const boxW = Math.min(W * 0.84, s * (tall ? 19 : 12), ((H * (tall ? 0.56 : 0.5)) * PEAK.width) / PEAK.height)
+    const k = boxW / PEAK.width
+    const boxH = PEAK.height * k
+    const ox = (W - boxW) / 2
+    const top = H / 2 - boxH / 2 + s * (tall ? 2.4 : 1.9)
+    const map = ([x, y]) => [ox + x * k, top + y * k]
+    const appear = ease(Math.min(1, p * 2.2))
+    const climb = ease(Math.max(0, Math.min(1, (p - 0.14) / 0.56)))
+    const along = climb * reached
+    const shown = tiers[Math.min(reached, Math.floor(along + 1e-6))]
+    centreLabel(ctx, c, 'Your ascent', W, top - s * (tall ? 4.4 : 3.6), s * 0.75)
+    bigNumber(ctx, c, shown.toUpperCase(), W, top - s * (tall ? 1.1 : 0.9), s * (tall ? 2.8 : 2.2), along >= reached - 1e-6 ? c.accent : c.ink)
+    const polygon = (spec, fill, stroke) => {
+      const pairs = spec.split(' ').map(pair => map(pair.split(',').map(Number)))
+      ctx.beginPath()
+      pairs.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+      ctx.closePath()
+      ctx.fillStyle = fill
+      ctx.fill()
+      if (stroke) {
+        ctx.strokeStyle = stroke
+        ctx.lineWidth = Math.max(1, 0.4 * k)
+        ctx.lineJoin = 'round'
+        ctx.stroke()
+      }
+    }
+    ctx.save()
+    ctx.globalAlpha = appear
+    polygon(PEAK_RANGE, rgba(c.ink, 0.06))
+    const [sx, sy] = map(PEAK.summit)
+    const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, 22 * k)
+    glow.addColorStop(0, rgba(c.accent, 0.45 * (0.8 + 0.2 * Math.sin(p * 18))))
+    glow.addColorStop(1, rgba(c.accent, 0))
+    ctx.fillStyle = glow
+    ctx.fillRect(sx - 22 * k, sy - 22 * k, 44 * k, 44 * k)
+    const fade = ctx.createLinearGradient(0, top + PEAK.summit[1] * k, 0, top + boxH)
+    fade.addColorStop(0, rgba(c.accent, 0.32))
+    fade.addColorStop(1, rgba(c.accent, 0))
+    polygon(PEAK_RIDGE, fade, rgba(c.accent, 0.4))
+    PEAK_STARS.forEach(([x, y, r, ms], i) => {
+      const twinkle = Math.max(0, Math.sin(p * 9 + ms / 400 + i))
+      const [px, py] = map([x, y])
+      const size = r * 2 * k * (0.4 + 0.6 * twinkle)
+      ctx.globalAlpha = appear * twinkle
+      ctx.fillStyle = c.accent
+      ctx.beginPath()
+      ctx.moveTo(px, py - size)
+      ctx.quadraticCurveTo(px, py, px + size, py)
+      ctx.quadraticCurveTo(px, py, px, py + size)
+      ctx.quadraticCurveTo(px, py, px - size, py)
+      ctx.quadraticCurveTo(px, py, px, py - size)
+      ctx.fill()
+    })
+    ctx.globalAlpha = appear
+    const all = trailSamples(points).map(map)
+    ctx.setLineDash([1.4 * k, 2.2 * k])
+    ctx.strokeStyle = rgba(c.ink, 0.22)
+    ctx.lineWidth = Math.max(1, 0.7 * k)
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    all.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    ctx.stroke()
+    ctx.setLineDash([])
+    const path = trailSamples(points.slice(0, reached + 1)).map(map)
+    const upto = Math.max(1, Math.round(climb * (path.length - 1)))
+    if (reached > 0) {
+      ctx.strokeStyle = c.accent
+      ctx.lineWidth = 1.5 * k
+      ctx.shadowColor = c.accent
+      ctx.shadowBlur = 2.4 * k
+      ctx.beginPath()
+      path.slice(0, upto + 1).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+      ctx.stroke()
+      ctx.shadowBlur = 0
+    }
+    points.forEach((point, i) => {
+      const [x, y] = map(point)
+      const side = point[2]
+      const lit = i <= along + 1e-6
+      const current = i === reached && lit
+      if (current) {
+        ctx.fillStyle = rgba(c.accent, 0.18)
+        ctx.beginPath()
+        ctx.arc(x, y, 5 * k, 0, Math.PI * 2)
+        ctx.fill()
+        const ring = (p * 2.4) % 1
+        ctx.strokeStyle = rgba(c.accent, 0.9 * (1 - ring))
+        ctx.lineWidth = Math.max(1, 0.4 * k)
+        ctx.beginPath()
+        ctx.arc(x, y, (2.4 + ring * 4.2) * k, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      ctx.beginPath()
+      ctx.arc(x, y, (current ? 2.3 : 1.5) * k, 0, Math.PI * 2)
+      ctx.fillStyle = current ? c.accent : lit ? c.soft : c.bg
+      ctx.fill()
+      if (!lit) {
+        ctx.strokeStyle = rgba(c.ink, 0.35)
+        ctx.lineWidth = Math.max(1, 0.45 * k)
+        ctx.stroke()
+      }
+      ctx.font = `${current ? 700 : 500} ${(current ? 4.1 : 3.5) * k}px ${MONO_FONT}`
+      ctx.fillStyle = current ? c.ink : lit ? c.soft : rgba(c.ink, 0.3)
+      ctx.textBaseline = 'middle'
+      const label = tiers[i].toUpperCase()
+      const width = ctx.measureText(label).width
+      ctx.fillText(label, side < 0 ? x - 4.2 * k - width : x + 4.2 * k, y + 0.2 * k)
+    })
+    const flag = easeBack(Math.max(0, Math.min(1, (p - 0.72) / 0.14)))
+    if (flag > 0) {
+      const [hx, hy] = map(points[reached])
+      ctx.save()
+      ctx.translate(hx, hy - 2 * k)
+      ctx.scale(flag, flag)
+      ctx.strokeStyle = c.ink
+      ctx.lineWidth = Math.max(1, 0.55 * k)
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(0, -9 * k)
+      ctx.stroke()
+      ctx.fillStyle = c.accent
+      ctx.beginPath()
+      ctx.moveTo(0, -9 * k)
+      ctx.lineTo(7 * k, -6.6 * k)
+      ctx.lineTo(0, -4.2 * k)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    }
+    ctx.restore()
+    const tail = a.next_tier ? `${a.next_at - a.score} more to ${a.next_tier}` : 'The summit'
+    ctx.font = `600 ${s}px ${MONO_FONT}`
+    const spaced = tail.toUpperCase().split('').join(String.fromCharCode(8202))
+    centreLabel(ctx, c, tail, W, top + boxH + s * (tall ? 1.8 : 1.2), Math.min(s * 0.62, (W * 0.84 * s) / ctx.measureText(spaced).width))
+  },
+  outro(ctx, c, data, W, H, s, p, pulse, card) {
+    const a = p > 0.55 ? Math.min(1, (p - 0.55) * 5) : 0
+    const barH = s * 2.4
+    const room = H - barH * ease(a)
+    const zoom = (1.08 - ease(p * 1.5) * 0.08) * (room / H)
+    ctx.fillStyle = c.deep
+    ctx.fillRect(0, 0, W, H)
+    ctx.save()
+    ctx.translate(W / 2, room / 2)
+    ctx.scale(zoom, zoom)
+    ctx.drawImage(card, -W / 2, -H / 2, W, H)
+    ctx.restore()
+    if (a > 0) {
+      ctx.globalAlpha = a
+      ctx.fillStyle = c.accent
+      ctx.fillRect(0, H - barH, W, barH)
+      ctx.font = `700 ${s * 0.95}px ${DISPLAY_FONT}`
+      ctx.fillStyle = c.light ? c.bg : c.deep
+      ctx.textBaseline = 'middle'
+      const text = 'GET YOURS · CADENCE FOR HERMES AGENT'
+      const size = fitFont(ctx, text, W * 0.9, s * 0.95, DISPLAY_FONT)
+      ctx.font = `700 ${size}px ${DISPLAY_FONT}`
+      ctx.fillText(text, (W - ctx.measureText(text).width) / 2, H - barH / 2)
+      ctx.globalAlpha = 1
+    }
+  }
+}
+
+function paintTransition(ctx, kind, p, W, H, c, drawNew) {
+  const k = ease(p)
+  if (kind === 'punch') {
+    ctx.save()
+    ctx.globalAlpha = k
+    ctx.translate(W / 2, H / 2)
+    ctx.scale(1.25 - k * 0.25, 1.25 - k * 0.25)
+    ctx.translate(-W / 2, -H / 2)
+    drawNew()
+    ctx.restore()
+  } else if (kind === 'wipe') {
+    ctx.save()
+    ctx.beginPath()
+    const edge = -W * 0.4 + (W * 1.8) * k
+    ctx.moveTo(0, 0)
+    ctx.lineTo(edge, 0)
+    ctx.lineTo(edge - W * 0.4, H)
+    ctx.lineTo(0, H)
+    ctx.closePath()
+    ctx.clip()
+    drawNew()
+    ctx.restore()
+    ctx.fillStyle = c.accent
+    ctx.beginPath()
+    ctx.moveTo(edge, 0)
+    ctx.lineTo(edge + W * 0.03, 0)
+    ctx.lineTo(edge - W * 0.37, H)
+    ctx.lineTo(edge - W * 0.4, H)
+    ctx.closePath()
+    ctx.fill()
+  } else if (kind === 'iris') {
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(W / 2, H / 2, Math.hypot(W, H) * 0.55 * k, 0, Math.PI * 2)
+    ctx.clip()
+    drawNew()
+    ctx.restore()
+  } else {
+    drawNew()
+    const slices = 9
+    for (let i = 0; i < slices; i += 1) {
+      const y = ((i * 7919) % 97) / 97 * H
+      const h = H * (0.015 + ((i * 31) % 7) / 200)
+      const shift = (1 - k) * W * (((i * 13) % 5) - 2) * 0.03
+      ctx.drawImage(ctx.canvas, 0, y, W, h, shift, y, W, h)
+    }
+    ctx.fillStyle = rgba(WING_RED, 0.18 * (1 - k))
+    ctx.fillRect(0, 0, W, H)
+  }
+}
+
+function paintVideoChrome(ctx, c, data, W, H, s) {
+  ctx.save()
+  ctx.globalAlpha = 0.75
+  tileLabel(ctx, c, `Hermes Wrapped ${data.year}`, s * 1.1, s * 1.1, s * 0.5)
+  ctx.globalAlpha = 0.5
+  centreLabel(ctx, c, 'Cadence for Hermes Agent', W, H - s * 1.1, s * 0.45)
+  ctx.restore()
+}
+
+function paintVideoFrame(ctx, run, t) {
+  const { plan, data, c, W, H, backdrop, card } = run
+  const s = Math.min(W, H) / 22
+  const index = Math.max(0, plan.scenes.findIndex((scene, i) => t >= scene.start && (i === plan.scenes.length - 1 || t < plan.scenes[i + 1].start)))
+  const scene = plan.scenes[index]
+  const local = Math.min(1, (t - scene.start) / scene.length)
+  const beatPhase = (t / plan.beat) % 1
+  const pulse = Math.pow(1 - beatPhase, 4)
+  const draw = (target, at) => {
+    ctx.drawImage(backdrop, 0, 0)
+    VIDEO_SCENES[target.key](ctx, c, data, W, H, s, at, pulse, card)
+  }
+  const swap = Math.min(0.42, plan.beat * 0.9)
+  if (index > 0 && t - scene.start < swap) {
+    const previous = plan.scenes[index - 1]
+    draw(previous, 1)
+    paintTransition(ctx, scene.transition, (t - scene.start) / swap, W, H, c, () => draw(scene, local))
+  } else {
+    draw(scene, local)
+  }
+  if (scene.key !== 'outro') paintVideoChrome(ctx, c, data, W, H, s)
+  const progress = Math.min(1, t / plan.duration)
+  ctx.fillStyle = rgba(c.ink, 0.16)
+  ctx.fillRect(0, 0, W, Math.max(3, s * 0.1))
+  ctx.fillStyle = c.accent
+  ctx.fillRect(0, 0, W * progress, Math.max(3, s * 0.1))
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
