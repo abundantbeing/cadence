@@ -2125,6 +2125,161 @@ function ArchetypeSlide({ c, data }) {
   })
 }
 
+const PEAK = { width: 120, height: 130, summit: [60, 10], base: 120, rise: 104, spread: 56 }
+const PEAK_RIDGE = '0,130 22,84 30,92 60,10 86,70 96,62 120,130'
+const PEAK_RANGE = '0,130 0,98 14,80 26,90 44,52 54,64 60,58 78,34 92,58 104,48 120,72 120,130'
+const PEAK_SNOW = '60,10 68.7,30 65.4,27.2 62.2,31 58.4,27.6 55.4,30.6 52.7,30'
+const PEAK_STARS = [[47, 8, 1.3, 2600], [76, 4, 1, 3000], [86, 18, 0.8, 3400], [36, 22, 0.9, 3800]]
+
+function ascentPoints(count) {
+  const [sx, sy] = PEAK.summit
+  return Array.from({ length: count }, (_, i) => {
+    const last = i === count - 1
+    const y = last ? sy + 6 : PEAK.base - (i / (count - 1)) * PEAK.rise
+    const half = (PEAK.spread * (y - sy)) / (PEAK.base + 8 - sy)
+    const side = last ? 0 : i % 2 === 0 ? -1 : 1
+    return [sx + side * half * 0.5, y, side]
+  })
+}
+
+function smoothTrail(points) {
+  if (points.length < 2) return ''
+  const at = i => points[Math.max(0, Math.min(points.length - 1, i))]
+  const parts = [`M${at(0)[0].toFixed(2)} ${at(0)[1].toFixed(2)}`]
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6]
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6]
+    parts.push(`C${c1[0].toFixed(2)} ${c1[1].toFixed(2)} ${c2[0].toFixed(2)} ${c2[1].toFixed(2)} ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`)
+  }
+  return parts.join('')
+}
+
+function trailSamples(points, per = 14) {
+  if (points.length < 2) return points.map(([x, y]) => [x, y])
+  const at = i => points[Math.max(0, Math.min(points.length - 1, i))]
+  const out = [[at(0)[0], at(0)[1]]]
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6]
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6]
+    for (let step = 1; step <= per; step += 1) {
+      const t = step / per
+      const m = 1 - t
+      out.push([0, 1].map(d => m * m * m * p1[d] + 3 * m * m * t * c1[d] + 3 * m * t * t * c2[d] + t * t * t * p2[d]))
+    }
+  }
+  return out
+}
+
+function Star({ x, y, r, fill, ms }) {
+  const d = `M${x} ${y - r * 2}Q${x} ${y} ${x + r * 2} ${y}Q${x} ${y} ${x} ${y + r * 2}Q${x} ${y} ${x - r * 2} ${y}Q${x} ${y} ${x} ${y - r * 2}Z`
+  return jsx('path', { d, fill, className: 'hw-twinkle', style: { transformBox: 'fill-box', transformOrigin: 'center', animationDelay: `${ms}ms` } })
+}
+
+function Peak({ c, tiers, reached }) {
+  const points = ascentPoints(tiers.length)
+  const climbed = points.slice(0, reached + 1)
+  const here = points[reached]
+  const climbMs = 500 + reached * 260
+  const flagAt = climbMs + 700
+  const id = `hw-peak-${c.key}`
+  return jsxs('svg', {
+    viewBox: `0 0 ${PEAK.width} ${PEAK.height}`,
+    preserveAspectRatio: 'xMidYMax meet',
+    style: { width: '100%', height: '100%', overflow: 'visible', display: 'block' },
+    children: [
+      jsxs('defs', { children: [
+        jsxs('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1, children: [
+          jsx('stop', { offset: '0%', stopColor: c.accent, stopOpacity: 0.32 }),
+          jsx('stop', { offset: '100%', stopColor: c.accent, stopOpacity: 0 })
+        ] }),
+        jsxs('radialGradient', { id: `${id}-glow`, children: [
+          jsx('stop', { offset: '0%', stopColor: c.accent, stopOpacity: 0.45 }),
+          jsx('stop', { offset: '100%', stopColor: c.accent, stopOpacity: 0 })
+        ] })
+      ] }),
+      jsx('polygon', { points: PEAK_RANGE, fill: c.ink, fillOpacity: 0.06, className: 'hw-fade' }),
+      jsx('circle', { cx: PEAK.summit[0], cy: PEAK.summit[1], r: 22, fill: `url(#${id}-glow)`, className: 'hw-pulse' }),
+      jsx('polygon', { points: PEAK_RIDGE, fill: `url(#${id})`, stroke: c.accent, strokeOpacity: 0.4, strokeWidth: 0.4, strokeLinejoin: 'round', className: 'hw-rise', style: { transformBox: 'fill-box', transformOrigin: 'center bottom' } }),
+      jsx('polygon', { points: PEAK_SNOW, fill: c.ink, fillOpacity: 0.5, strokeLinejoin: 'round', className: 'hw-fade', style: delay(700) }),
+      ...PEAK_STARS.map(([x, y, r, ms]) => jsx(Star, { x, y, r, fill: c.accent, ms }, `${x}-${y}`)),
+      jsx('path', { d: smoothTrail(points), fill: 'none', stroke: c.ink, strokeOpacity: 0.22, strokeWidth: 0.7, strokeDasharray: '1.4 2.2', strokeLinecap: 'round' }),
+      climbed.length > 1 ? jsx('path', {
+        d: smoothTrail(climbed), fill: 'none', stroke: c.accent, strokeWidth: 1.5, strokeLinecap: 'round', pathLength: 1,
+        className: 'hw-draw', style: { animationDuration: `${climbMs}ms`, animationDelay: '300ms', filter: `drop-shadow(0 0 1.4px ${c.accent})` }
+      }) : null,
+      climbed.length > 1 ? jsx('circle', {
+        r: 1.1, fill: c.ink, className: 'hw-spark',
+        style: { offsetPath: `path('${smoothTrail(climbed)}')`, animationDelay: `${climbMs + 600}ms`, filter: `drop-shadow(0 0 1.6px ${c.accent})` }
+      }) : null,
+      ...points.map(([x, y, side], i) => {
+        const current = i === reached
+        const done = i < reached
+        const label = tiers[i]
+        const anchor = side < 0 ? 'end' : 'start'
+        const lx = side < 0 ? x - 4.2 : x + 4.2
+        const ly = side === 0 ? y + 1.3 : y + 1.3
+        return jsxs('g', {
+          className: 'hw-fade',
+          style: { animationDelay: `${300 + Math.min(i, reached + 1) * 260}ms` },
+          children: [
+            current ? jsx('circle', { cx: x, cy: y, r: 5, fill: c.accent, fillOpacity: 0.18 }) : null,
+            current ? jsx('circle', { cx: x, cy: y, r: 3.4, fill: 'none', stroke: c.accent, strokeWidth: 0.4, className: 'hw-ping', style: { transformBox: 'fill-box', transformOrigin: 'center' } }) : null,
+            jsx('circle', {
+              cx: x, cy: y, r: current ? 2.3 : 1.5,
+              fill: current ? c.accent : done ? c.soft : c.bg,
+              stroke: current || done ? 'none' : c.soft, strokeOpacity: 0.5, strokeWidth: 0.45
+            }),
+            jsx('text', {
+              x: side === 0 ? x + 4.2 : lx, y: ly, textAnchor: side === 0 ? 'start' : anchor,
+              fontFamily: MONO_FONT, fontSize: current ? 4.1 : 3.5, fontWeight: current ? 700 : 500, letterSpacing: 0.35,
+              fill: current ? c.ink : done ? c.soft : c.ink, fillOpacity: current || done ? 1 : 0.3,
+              children: label.toUpperCase()
+            })
+          ]
+        }, label)
+      }),
+      jsxs('g', {
+        className: 'hw-pop',
+        style: { animationDelay: `${flagAt}ms`, transformBox: 'fill-box', transformOrigin: 'left bottom' },
+        children: [
+          jsx('line', { x1: here[0], y1: here[1] - 2, x2: here[0], y2: here[1] - 11, stroke: c.ink, strokeWidth: 0.55, strokeLinecap: 'round' }),
+          jsx('path', { d: `M${here[0]} ${here[1] - 11}L${here[0] + 7} ${here[1] - 8.6}L${here[0]} ${here[1] - 6.2}Z`, fill: c.accent })
+        ]
+      })
+    ]
+  })
+}
+
+function AscentSlide({ c, data }) {
+  const p = data.ascent
+  const summit = !p.next_tier
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Your ascent' }),
+      jsx(Line, { c, ms: 200, soft: true, style: { marginTop: u(4) }, children: summit ? 'You reached the summit.' : 'You climbed all the way to' }),
+      jsx('div', {
+        className: 'hw-display hw-pop hw-chroma',
+        style: { color: c.accent, fontSize: fitSize(p.tier, 13), marginTop: u(1.4), ...delay(400) },
+        children: p.tier
+      }),
+      jsx('div', {
+        style: { flex: 1, minHeight: u(44), marginTop: u(4), position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center' },
+        children: jsx('div', { style: { width: '100%', aspectRatio: `${PEAK.width} / ${PEAK.height}`, maxHeight: '100%' }, children: jsx(Peak, { c, tiers: p.tiers, reached: p.tier_index }) })
+      }),
+      jsxs('div', {
+        style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: u(3), marginTop: u(3) },
+        children: [
+          jsx(Line, { c, ms: 1500, soft: true, style: { fontSize: u(3.2) }, children: summit ? 'Few ever get this high.' : `${p.next_at - p.score} more to ${p.next_tier}.` }),
+          jsx('div', { className: 'hw-mono hw-rise', style: { color: c.soft, fontSize: u(2.4), letterSpacing: '.12em', whiteSpace: 'nowrap', ...delay(1600) }, children: `${p.score} / 100` })
+        ]
+      })
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
