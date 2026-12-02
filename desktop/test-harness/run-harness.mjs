@@ -320,5 +320,35 @@ assert(navigations.at(-1) === '/cadence', 'close should go back to Cadence')
 assert(WRAPPED_ROUTE === '/hermes-wrapped', 'wrapped route should stay one segment')
 w.unmount()
 
+// --- Test 8: empty and failing years show a message, not a story ---
+document.body.innerHTML = '<div id="w2"></div>'
+clearQueryCache()
+wrappedMode = 'empty'
+const w2 = render(h(WrappedPage), { container: document.getElementById('w2') })
+await waitFor(() => screen.getByText(`No chats in ${defaultYear()} yet`))
+assert(!/See 20\d\d/.test(document.body.textContent) || defaultYear() > FIRST_YEAR, 'an empty first year never offers a year before Hermes')
+w2.unmount()
+document.body.innerHTML = '<div id="w3"></div>'
+clearQueryCache()
+wrappedMode = 'error'
+const w3 = render(h(WrappedPage), { container: document.getElementById('w3') })
+await waitFor(() => screen.getByText('session store is locked'))
+w3.unmount()
+
+// --- Test 9: slides without data are skipped ---
+const sparse = {
+  ...wrappedFixture,
+  models: { distinct: 0, top: [] },
+  tools: { calls: 0, distinct: 0, top: [] },
+  shipping: { ...wrappedFixture.shipping, pushes: 0, commits: 0 },
+  agentic: Object.fromEntries(Object.keys(wrappedFixture.agentic).map(k => [k, 0])),
+  projects: { distinct: 0, top: [] }
+}
+const sparseKeys = buildSlides(sparse).map(([key]) => key)
+for (const missing of ['models', 'tools', 'shipping', 'agentic', 'projects']) {
+  assert(!sparseKeys.includes(missing), `${missing} slide should be skipped without data`)
+}
+assert(sparseKeys[0] === 'intro' && sparseKeys.at(-1) === 'share', 'intro first and share last')
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
