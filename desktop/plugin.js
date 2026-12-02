@@ -3858,6 +3858,161 @@ function scoreVideo(audio, out, plan, t0) {
   impact(t0 + finale.start)
 }
 
+function nextFrame(callback) {
+  if (typeof document !== 'undefined' && document.hidden) setTimeout(callback, 33)
+  else requestAnimationFrame(callback)
+}
+
+function pickVideoType(Recorder = typeof MediaRecorder === 'function' ? MediaRecorder : null) {
+  if (!Recorder || typeof Recorder.isTypeSupported !== 'function') return null
+  const options = [
+    'video/mp4;codecs=avc1.640028,mp4a.40.2',
+    'video/mp4;codecs=avc1.4D401F,mp4a.40.2',
+    'video/mp4;codecs=avc1.42E01F,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a',
+    'video/mp4;codecs=avc1,opus',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4'
+  ]
+  const type = options.find(option => Recorder.isTypeSupported(option))
+  if (!type) return null
+  return { type, ext: type.startsWith('video/mp4') ? 'mp4' : 'webm', postable: type.includes('avc1') && type.includes('mp4a') }
+}
+
+function videoSize(size) {
+  const spec = CARD_SIZES[size] || CARD_SIZES.story
+  const scale = Math.min(1, 1080 / Math.min(spec.w, spec.h))
+  return { w: Math.round((spec.w * scale) / 2) * 2, h: Math.round((spec.h * scale) / 2) * 2 }
+}
+
+function videoFileName(data, size, ext) {
+  return `hermes-wrapped-${data.year}-${size}.${ext}`
+}
+
+async function recordWrappedVideo({ canvas, data, colorway, size, handle, onTick, cancelled }) {
+  const kind = pickVideoType()
+  const Audio = typeof AudioContext === 'function' ? AudioContext : typeof webkitAudioContext === 'function' ? webkitAudioContext : null
+  if (!kind || !Audio || typeof canvas.captureStream !== 'function') throw new Error('Video needs a newer version of Hermes on this device')
+  await loadCardFonts()
+  const { w: W, h: H } = videoSize(size)
+  canvas.width = W
+  canvas.height = H
+  const c = palette(colorway)
+  const card = document.createElement('canvas')
+  paintCard(card, { data, colorway, layout: 'poster', size, handle })
+  const run = { plan: videoPlan(data), data, c, W, H, backdrop: videoBackdrop(c, W, H), card }
+  const ctx = canvas.getContext('2d')
+  paintVideoFrame(ctx, run, 0)
+  const audio = new Audio()
+  await audio.resume()
+  const tape = audio.createMediaStreamDestination()
+  const out = audio.createGain()
+  out.gain.value = 0.9
+  out.connect(tape)
+  out.connect(audio.destination)
+  const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...tape.stream.getAudioTracks()])
+  const recorder = new MediaRecorder(stream, { mimeType: kind.type, videoBitsPerSecond: 9000000, audioBitsPerSecond: 192000 })
+  const chunks = []
+  recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data) }
+  const done = new Promise(resolve => { recorder.onstop = resolve })
+  const t0 = audio.currentTime + 0.2
+  scoreVideo(audio, out, run.plan, t0)
+  recorder.start(500)
+  await new Promise(resolve => {
+    const frame = () => {
+      const t = audio.currentTime - t0
+      if (cancelled()) {
+        resolve()
+        return
+      }
+      paintVideoFrame(ctx, run, Math.max(0, t))
+      onTick(Math.min(1, Math.max(0, t) / run.plan.duration))
+      if (t >= run.plan.duration) resolve()
+      else nextFrame(frame)
+    }
+    nextFrame(frame)
+  })
+  recorder.stop()
+  await done
+  stream.getTracks().forEach(track => track.stop())
+  audio.close().catch(() => undefined)
+  if (cancelled()) return null
+  return { blob: new Blob(chunks, { type: kind.type.split(';')[0] }), name: videoFileName(data, size, kind.ext), postable: kind.postable, mood: run.plan.mood.label }
+}
+
+function VideoMaker({ c, data, colorway, size, handle, onClose }) {
+  const canvasRef = useRef(null)
+  const stopRef = useRef(false)
+  const [state, setState] = useState({ phase: 'recording', progress: 0, note: '' })
+  useEffect(() => {
+    let live = true
+    stopRef.current = false
+    recordWrappedVideo({
+      canvas: canvasRef.current,
+      data,
+      colorway,
+      size,
+      handle,
+      onTick: progress => { if (live) setState(current => (current.phase === 'recording' ? { ...current, progress } : current)) },
+      cancelled: () => stopRef.current
+    }).then(result => {
+      if (!live || !result) return
+      saveBlob(result.blob, result.name)
+      setState({ phase: 'done', progress: 1, note: `Saved ${result.name} with a ${result.mood} soundtrack.${result.postable ? '' : ' If X turns it down, convert it to an MP4 with H.264 video and AAC audio first.'}`, result })
+    }).catch(error => {
+      if (live) setState({ phase: 'error', progress: 0, note: error.message })
+    })
+    return () => {
+      live = false
+      stopRef.current = true
+    }
+  }, [])
+  const share = async () => {
+    try {
+      const file = new File([state.result.blob], state.result.name, { type: state.result.blob.type })
+      await navigator.share({ files: [file], text: caption(data) })
+    } catch (error) {
+      if (error && error.name !== 'AbortError') setState(current => ({ ...current, note: error.message }))
+    }
+  }
+  const canShare = (() => {
+    try {
+      return state.phase === 'done' && navigator.canShare && navigator.canShare({ files: [new File([state.result.blob], state.result.name, { type: state.result.blob.type })] })
+    } catch {
+      return false
+    }
+  })()
+  const seconds = Math.ceil(videoPlan(data).duration * (1 - state.progress))
+  const pill = primary => ({ border: `1px solid ${primary ? c.accent : c.faint}`, background: primary ? c.accent : 'transparent', color: primary ? (c.light ? c.bg : c.deep) : c.ink, minHeight: 40 })
+  return jsxs('div', {
+    className: 'hw-video',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': 'Making your Wrapped video',
+    style: { background: rgba(c.deep, 0.94), color: c.ink },
+    onClick: event => event.stopPropagation(),
+    onPointerDown: event => event.stopPropagation(),
+    onKeyDown: event => {
+      event.stopPropagation()
+      if (event.key === 'Escape') onClose()
+    },
+    children: [
+      jsx('canvas', { ref: canvasRef, 'aria-hidden': true, style: { maxWidth: '100%', maxHeight: '72%', width: 'auto', height: 'auto', borderRadius: 10, border: `1px solid ${c.faint}`, boxShadow: '0 18px 50px rgba(0,0,0,.4)' } }),
+      jsx('div', { className: 'hw-mono', role: 'status', 'aria-live': 'polite', style: { fontSize: 11, letterSpacing: '.12em', textTransform: 'uppercase', color: c.soft, textAlign: 'center', maxWidth: 520 }, children: state.phase === 'recording' ? `Recording your video · ${seconds}s left · sound on` : state.note }),
+      jsxs('div', {
+        style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' },
+        children: [
+          canShare ? jsx('button', { type: 'button', className: 'hw-pill', style: pill(true), onClick: share, children: 'Share video' }) : null,
+          state.phase === 'done' ? jsx('button', { type: 'button', className: 'hw-pill', style: pill(!canShare), onClick: () => saveBlob(state.result.blob, state.result.name), children: 'Save again' }) : null,
+          jsx('button', { type: 'button', className: 'hw-pill', style: pill(false), onClick: onClose, autoFocus: true, children: state.phase === 'recording' ? 'Cancel' : 'Close' })
+        ]
+      })
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
