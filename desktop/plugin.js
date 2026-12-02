@@ -478,15 +478,7 @@ function Breakdown({ title, rows, empty, view, onView, nameLabel }) {
         className: 'mb-3 flex items-center justify-between gap-3',
         children: [
           jsx('h2', { className: 'text-[0.82rem] font-medium text-foreground', children: title }),
-          jsx('div', {
-            className: 'flex gap-3 text-[0.72rem]',
-            children: BREAKDOWN_VIEWS.map(([id, label]) => jsx('button', {
-              type: 'button',
-              className: id === view ? 'text-foreground' : 'text-(--ui-text-tertiary)',
-              onClick: () => onView(id),
-              children: label
-            }, id))
-          })
+          jsx(Toggles, { label: `${title} view`, options: BREAKDOWN_VIEWS, value: view, onChange: onView })
         ]
       }),
       body
@@ -526,12 +518,63 @@ function profileRows(profiles) {
   }))
 }
 
-function localDay(daysAgo) {
-  const date = new Date()
-  date.setDate(date.getDate() - daysAgo)
+function isoDay(date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${date.getFullYear()}-${month}-${day}`
+}
+
+function localDay(daysAgo) {
+  const date = new Date()
+  date.setDate(date.getDate() - daysAgo)
+  return isoDay(date)
+}
+
+const TOGGLE_ON = 'color-mix(in srgb, var(--ui-text-quaternary) 24%, transparent)'
+
+function Toggles({ options, value, onChange, label }) {
+  return jsx('div', {
+    role: 'group',
+    'aria-label': label,
+    className: 'flex text-[0.72rem]',
+    style: { gap: 2, flexWrap: 'wrap' },
+    children: options.map(([id, text]) => jsx('button', {
+      type: 'button',
+      'aria-pressed': id === value,
+      className: id === value ? 'text-foreground' : 'text-(--ui-text-tertiary) hover:text-foreground',
+      style: { padding: '3px 8px', borderRadius: 6, background: id === value ? TOGGLE_ON : 'transparent', transition: 'background-color .15s, color .15s' },
+      onClick: () => onChange(id),
+      children: text
+    }, id))
+  })
+}
+
+function Divider() {
+  return jsx('span', { 'aria-hidden': 'true', style: { width: 1, height: 14, background: 'var(--ui-stroke-tertiary)', flex: '0 0 auto' } })
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function longDay(iso) {
+  const [year, month, day] = String(iso).split('-').map(Number)
+  if (!year || !month || !day) return String(iso)
+  const date = new Date(year, month - 1, day)
+  const thisYear = new Date().getFullYear() === year
+  return `${WEEKDAY_NAMES[date.getDay()]}, ${MONTH_NAMES[month - 1]} ${day}${thisYear ? '' : `, ${year}`}`
+}
+
+function clockTime(seconds) {
+  const value = Number(seconds)
+  if (!value) return ''
+  const date = new Date(value * 1000)
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+function weekLine(weeks) {
+  if (!weeks) return ''
+  const part = (label, week) => (week.days ? `${label} ${compact(week.tokens)} across ${plural(week.days, 'day', 'days')}.` : `${label} nothing yet.`)
+  return `${part('This week', weeks.this)} ${part('Last week', weeks.last)}`
 }
 
 function ActivityPage() {
