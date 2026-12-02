@@ -650,6 +650,61 @@ function PageSkeleton() {
   })
 }
 
+function DayDetail({ day, query, onClose }) {
+  const sessions = query.data?.sessions || []
+  const tokens = sessions.reduce((sum, session) => sum + (Number(session.tokens) || 0), 0)
+  const shown = sessions.slice(0, 12)
+  return jsxs('section', {
+    className: 'rounded-xl border border-(--ui-stroke-tertiary)',
+    style: { padding: 16 },
+    'aria-label': `Chats on ${longDay(day)}`,
+    children: [
+      jsxs('div', {
+        className: 'mb-3 flex items-center justify-between gap-3',
+        children: [
+          jsxs('div', {
+            className: 'min-w-0',
+            children: [
+              jsx('h2', { className: 'text-[0.82rem] font-medium text-foreground', children: longDay(day) }),
+              query.isLoading ? null : jsx('div', {
+                className: 'text-[0.72rem] text-(--ui-text-tertiary)',
+                children: sessions.length ? `${plural(sessions.length, 'chat', 'chats')} · ${compact(tokens)} estimated tokens` : 'No chats on this day.'
+              })
+            ]
+          }),
+          jsx(Button, { size: 'xs', variant: 'text', onClick: onClose, children: 'Close' })
+        ]
+      }),
+      query.isLoading ? jsx(Skeleton, { className: 'h-16' }) : query.error ? jsx('div', {
+        className: 'text-[0.72rem] text-(--ui-text-tertiary)',
+        children: query.error.message
+      }) : shown.length ? jsx('ul', {
+        children: shown.map(session => jsxs('li', {
+          className: 'grid items-center gap-3 border-t border-(--ui-stroke-tertiary) text-[0.72rem]',
+          style: { gridTemplateColumns: 'minmax(0, 1fr) auto', padding: '7px 0' },
+          children: [
+            jsxs('span', {
+              className: 'min-w-0',
+              children: [
+                jsx('span', { className: 'block truncate text-foreground', title: session.title, children: session.title }),
+                jsx('span', {
+                  className: 'block truncate text-[0.62rem] text-(--ui-text-tertiary)',
+                  children: [clockTime(session.started_at), session.model, session.source, session.profile].filter(Boolean).join(' · ')
+                })
+              ]
+            }),
+            jsx('span', { className: 'shrink-0 text-(--ui-text-tertiary)', children: compact(session.tokens) })
+          ]
+        }, session.id))
+      }) : null,
+      sessions.length > shown.length ? jsx('div', {
+        className: 'mt-2 text-[0.62rem] text-(--ui-text-tertiary)',
+        children: `and ${plural(sessions.length - shown.length, 'more chat', 'more chats')}`
+      }) : null
+    ]
+  })
+}
+
 function ActivityPage() {
   const [range, setRange] = useState('all')
   const [mode, setMode] = useState('daily')
