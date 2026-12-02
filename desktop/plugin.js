@@ -635,6 +635,21 @@ function WrappedBanner({ now }) {
   })
 }
 
+function PageSkeleton() {
+  return jsxs('div', {
+    className: 'flex flex-col gap-6',
+    style: { padding: '24px clamp(16px, 4vw, 32px)' },
+    'aria-busy': 'true',
+    'aria-label': 'Loading Cadence',
+    children: [
+      jsx(Skeleton, { className: 'h-10' }),
+      jsx(Skeleton, { className: 'h-20' }),
+      jsx(Skeleton, { className: 'h-40' }),
+      jsx(Skeleton, { className: 'h-40' })
+    ]
+  })
+}
+
 function ActivityPage() {
   const [range, setRange] = useState('all')
   const [mode, setMode] = useState('daily')
@@ -653,9 +668,7 @@ function ActivityPage() {
     queryFn: () => activity(['day', selected, ...scopeArgs(scope)]),
     enabled: Boolean(selected)
   })
-  if (report.isLoading) {
-    return jsx('div', { className: 'flex flex-col gap-4 p-6', children: jsx(Skeleton, { className: 'h-40' }) })
-  }
+  if (report.isLoading) return jsx(PageSkeleton, {})
   if (report.error) {
     return jsxs('div', {
       className: 'flex max-w-xl flex-col gap-2 p-6 text-[0.8rem]',
