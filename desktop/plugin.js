@@ -2007,6 +2007,124 @@ function MoodSlide({ c, data }) {
   })
 }
 
+function WordsSlide({ c, data }) {
+  const w = data.words
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Watermark, { c, text: 'PROMPTS', top: '40%' }),
+      jsx(Eyebrow, { c, children: 'In your words' }),
+      jsxs(Stage, {
+        children: [
+          jsx(Line, { c, ms: 120, style: { fontSize: u(4.6) }, children: 'You wrote' }),
+          jsx(Big, { c, size: 26, ms: 240, style: { marginTop: u(2), color: c.accent }, fit: fmt(w.total), children: jsx(CountUp, { value: w.total }) }),
+          jsx(Line, { c, ms: 360, style: { fontSize: u(4.6) }, children: 'words to Hermes.' }),
+          jsx(Line, { c, ms: 480, soft: true, style: { marginTop: u(2) }, children: w.novels >= 1 ? `That is ${w.novels} novels' worth.` : `That is ${Math.max(1, Math.round(w.novels * 100))}% of a novel.` }),
+        ]
+      }),
+      jsxs('div', {
+        style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4) },
+        children: [
+          jsx(StatTile, { c, label: 'Questions asked', value: fmt(data.mood.questions), tint: c.chips[1], ms: 600 }),
+          jsx(StatTile, { c, label: 'Longest message', value: `${fmt(w.longest_message)}`, sub: 'words', tint: c.chips[2], ms: 680 }),
+          jsx(StatTile, { c, label: '"Keep going"', value: fmt(data.mood.keep_going), tint: c.chips[3], ms: 760 }),
+          jsx(StatTile, { c, label: 'Said "Hermes"', value: fmt(data.mood.hermes), tint: c.chips[4], ms: 840 })
+        ]
+      })
+    ]
+  })
+}
+
+function ProjectsSlide({ c, data }) {
+  const [lead, ...rest] = data.projects.top
+  const most = Math.max(1, lead.messages)
+  const hero = fitOrWrap(lead.name, 11, 5.5, 79)
+  const share = data.totals.messages ? Math.round((lead.messages / data.totals.messages) * 100) : 0
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Where you built' }),
+      jsx(Line, { c, ms: 120, style: { marginTop: u(8), fontSize: u(4.6) }, children: `${plural(data.projects.distinct, 'repository', 'repositories')} this year.` }),
+      jsx(Line, { c, ms: 200, soft: true, style: { fontSize: u(3.2) }, children: 'Ranked by how much you and Hermes talked.' }),
+      jsxs('div', {
+        style: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: u(9), paddingTop: u(4) },
+        children: [
+      jsxs('div', {
+        className: 'hw-rise',
+        style: {
+          background: c.tile, border: `1px solid ${c.faint}`, borderRadius: u(2.4), padding: `${u(5)} ${u(3.4)}`,
+          display: 'flex', flexDirection: 'column', gap: u(2.4), containerType: 'inline-size', ...delay(280)
+        },
+        children: [
+          jsx('div', { className: 'hw-eyebrow', style: { color: c.accent, fontSize: u(2.2) }, children: '#1 · Home base' }),
+          jsx('div', { className: 'hw-display hw-pop', style: { color: c.ink, lineHeight: 1, ...hero.style, ...delay(360) }, children: hero.text }),
+          jsx(Bar, { c, share: 1, tint: c.accent, ms: 420 }),
+          jsx('div', { className: 'hw-mono', style: { color: c.soft, fontSize: u(2.5) }, children: [plural(lead.messages, 'message'), plural(lead.sessions, 'chat'), share ? `${share}% of your year` : ''].filter(Boolean).join(' · ') })
+        ]
+      }),
+      rest.length ? jsx('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: u(5) },
+        children: rest.map((row, i) => jsxs('div', {
+          className: 'hw-rise',
+          style: { display: 'flex', flexDirection: 'column', gap: u(1.2), ...delay(520 + i * 120) },
+          children: [
+            jsxs('div', {
+              style: { display: 'flex', alignItems: 'baseline', gap: u(2.4) },
+              children: [
+                jsx('span', { className: 'hw-mono', style: { color: c.chips[(i + 1) % c.chips.length], fontSize: u(2.6), flex: 'none' }, children: `#${i + 2}` }),
+                jsx('span', { style: { fontFamily: SANS_FONT, fontWeight: 600, color: c.ink, fontSize: u(4.8), lineHeight: 1.2, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }, children: breakable(row.name) }),
+                jsx('span', { className: 'hw-mono', style: { color: c.soft, fontSize: u(2.4), flex: 'none', whiteSpace: 'nowrap' }, children: `${compact(row.messages)} msgs` })
+              ]
+            }),
+            jsx(Bar, { c, share: row.messages / most, tint: c.chips[(i + 1) % c.chips.length], ms: 600 + i * 120 })
+          ]
+        }, row.name))
+      }) : null
+        ]
+      })
+    ]
+  })
+}
+
+function MomentsSlide({ c, data }) {
+  const m = data.moments
+  const stretch = m.longest_stretch
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Moments' }),
+      jsx(Line, { c, ms: 120, style: { marginTop: u(8), fontSize: u(4.6) }, children: 'Your longest stretch without a break' }),
+      jsx(Big, { c, size: 22, ms: 240, style: { marginTop: u(2), color: c.accent }, fit: stretch ? stretch.label : '—', children: stretch ? stretch.label : '—' }),
+      stretch ? jsx(Line, { c, ms: 360, soft: true, children: `${niceDate(stretch.date)}${stretch.title ? `, on “${stretch.title}”` : ''}.` }) : null,
+      jsxs('div', {
+        style: { marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: u(2.4) },
+        children: [
+          m.first ? jsx(StatTile, { c, label: `First chat of ${data.year}`, value: niceDate(m.first.date), sub: m.first.title || undefined, tint: c.chips[1], ms: 500 }) : null,
+          m.busiest_session ? jsx(StatTile, { c, label: 'Biggest single chat', value: plural(m.busiest_session.messages, 'message'), sub: m.busiest_session.title || undefined, tint: c.chips[2], ms: 600 }) : null,
+          m.rewinds ? jsx(StatTile, { c, label: 'Times you rewound Hermes', value: fmt(m.rewinds), sub: 'second chances given', tint: c.chips[3], ms: 700 }) : null
+        ]
+      })
+    ]
+  })
+}
+
+function ArchetypeSlide({ c, data }) {
+  const a = data.archetype
+  return jsxs('div', {
+    className: 'hw-slide',
+    style: { justifyContent: 'center', textAlign: 'center', alignItems: 'center' },
+    children: [
+      jsx(Rays, { c, y: 50, opacity: 0.28, count: 64 }),
+      jsx(Rings, { c, opacity: 0.18 }),
+      jsx('div', { style: { position: 'absolute', top: `calc(var(--u) * 7 + 58px)`, left: 0, right: 0, display: 'flex', justifyContent: 'center' }, children: jsx(Eyebrow, { c, children: 'Your archetype' }) }),
+      jsx(Line, { c, ms: 200, soft: true, style: { fontSize: u(4.4) }, children: 'This year you were' }),
+      jsx(Big, { c, size: a.name.length > 14 ? 13 : 16, ms: 450, style: { marginTop: u(3), color: c.accent }, children: a.name }),
+      jsx(Line, { c, ms: 800, style: { marginTop: u(4), maxWidth: u(70), fontSize: u(4.2) }, children: a.tagline }),
+      a.runners_up && a.runners_up.length ? jsx(Line, { c, ms: 1100, soft: true, style: { marginTop: u(6), fontSize: u(3) }, children: `With a streak of ${a.runners_up.join(' and ')}.` }) : null
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
