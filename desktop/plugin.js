@@ -2363,6 +2363,37 @@ function PantheonSlide({ c, data }) {
   })
 }
 
+function SigilSlide({ c, data }) {
+  const hour = data.peaks.hour
+  return jsxs('div', {
+    className: 'hw-slide',
+    style: { alignItems: 'center', textAlign: 'center' },
+    children: [
+      jsx(Rays, { c, y: 46, opacity: 0.14, count: 24 }),
+      jsx('div', { style: { alignSelf: 'stretch' }, children: jsx(Eyebrow, { c, children: 'Your sigil' }) }),
+      jsx('div', { style: { width: u(76), height: u(76), marginTop: u(6) }, children: jsx(Sigil, { c, data, ms: 200 }) }),
+      jsx(Line, { c, ms: 1400, style: { marginTop: u(5), fontSize: u(4.6) }, children: 'Drawn from every hour you spent with Hermes.' }),
+      jsx(Line, { c, ms: 1700, soft: true, style: { marginTop: u(1.6), fontSize: u(3.1), maxWidth: u(76) }, children: `24 petals for the hours of the day, 12 dots for the months, a ${sigilShape(data).skip === 2 ? 'star for a weekend' : 'ring for a weekday'} habit.${hour ? ` Your longest petal is ${hour.label}.` : ''} No one else has this one.` })
+    ]
+  })
+}
+
+function buildSlides(data) {
+  const slides = [['intro', IntroSlide], ['messages', MessagesSlide], ['calendar', CalendarSlide], ['rhythm', RhythmSlide], ['streak', StreakSlide]]
+  if (data.models.top.length) slides.push(['models', ModelsSlide])
+  if (data.tools.calls) slides.push(['tools', ToolsSlide])
+  if (data.shipping.pushes || data.shipping.commits) slides.push(['shipping', ShippingSlide])
+  const a = data.agentic
+  if (a.delegations + a.skills_written + a.memories + a.searches + a.browser + a.images > 0) slides.push(['agentic', AgenticSlide])
+  if (data.totals.user_messages) slides.push(['mood', MoodSlide])
+  if (data.words.total) slides.push(['words', WordsSlide])
+  if (data.projects.top.length) slides.push(['projects', ProjectsSlide])
+  if (data.moments.longest_stretch || data.moments.first) slides.push(['moments', MomentsSlide])
+  if (agentCount(data) > 1) slides.push(['pantheon', PantheonSlide])
+  slides.push(['sigil', SigilSlide], ['archetype', ArchetypeSlide], ['ascent', AscentSlide], ['share', ShareSlide])
+  return slides
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
