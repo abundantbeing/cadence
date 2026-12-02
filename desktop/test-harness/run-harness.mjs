@@ -393,5 +393,23 @@ assert(otherYearOf(2026, new Date(2026, 11, 2)) === null, 'the launch year has n
 assert(otherYearOf(2027, new Date(2027, 5, 2)) === 2026 && otherYearOf(2026, new Date(2027, 5, 2)) === 2027, 'later years switch between real Hermes years')
 assert(growth({ year: 2026, totals: { messages: 10, previous_year_messages: 4 } }) === null, 'the launch year has nothing to compare against')
 
+// --- Test 11: agents, sigils and badges ---
+const { agentArgs, sigilShape, superlatives, DISPLAY_WOFF2, VIDEO_MOODS, videoPlan, videoSize, pickVideoType, paintVideoFrame } = harness
+const engine = await readFile(join(__dirname, '..', '..', 'wrapped.py'), 'utf8')
+const pyBlock = name => engine.slice(engine.indexOf(`${name} = `), engine.indexOf('\n}', engine.indexOf(`${name} = `)) + 2)
+const archetypeKeys = [...pyBlock('ARCHETYPES').matchAll(/^\s+"(\w+)":/gm)].map(match => match[1])
+const pyColorways = [...engine.match(/^COLORWAYS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map(match => match[1])
+assert(archetypeKeys.length >= 10, 'read the archetypes from wrapped.py')
+assert(JSON.stringify(Object.keys(COLORWAYS).sort()) === JSON.stringify([...pyColorways].sort()), 'JS colorways match wrapped.py')
+for (const key of archetypeKeys) assert(VIDEO_MOODS[key], `video mood for ${key}`)
+assert(JSON.stringify(agentArgs(null)) === '[]', 'all agents passes no agent flag')
+assert(JSON.stringify(agentArgs('scout')) === JSON.stringify(['--agent', 'scout']), 'one agent passes --agent')
+assert(JSON.stringify(sigilShape(wrappedFixture)) === JSON.stringify(sigilShape(wrappedFixture)), 'sigil is deterministic')
+const badges = Object.values(superlatives(wrappedFixture.agents))
+assert(badges.length && new Set(badges).size === badges.length, 'each badge goes to one agent')
+assert(Buffer.from(DISPLAY_WOFF2, 'base64').subarray(0, 4).toString('latin1') === 'wOF2', 'embedded display font is woff2')
+assert(buildSlides(wrappedFixture).some(([key]) => key === 'pantheon'), 'pantheon shows with several agents')
+assert(!buildSlides({ ...wrappedFixture, agents: wrappedFixture.agents.slice(0, 1) }).some(([key]) => key === 'pantheon'), 'pantheon hides with one agent')
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
