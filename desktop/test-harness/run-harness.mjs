@@ -491,5 +491,76 @@ for (const line of source.split('\n').filter(line => line.startsWith('import '))
   assert(/from '(@hermes\/plugin-sdk|react|react\/jsx-runtime)'$/.test(line), `unexpected import: ${line}`)
 }
 
+// --- Test 16: combining machines adds remote totals over Hermes's own routes and removes them ---
+document.body.innerHTML = '<div id="m"></div>'
+localStorage.clear()
+clearQueryCache()
+activityCalls = []
+wrappedMode = 'ok'
+const exported = { kind: 'hermes-wrapped-machine', version: 1, machine: 'vps', year: defaultYear() }
+const remoteCalls = []
+sdkHost.profileRoutes = async () => [
+  { connectionId: 'here', mode: 'local', primary: true, profile: 'default', targetProfile: 'default' },
+  { connectionId: 'vps', mode: 'remote', profile: 'vps', targetProfile: 'ops' },
+  { connectionId: 'vps', mode: 'remote', profile: 'vps-scout', targetProfile: 'scout' }
+]
+sdkHost.requestProfile = async (route, method, payload) => {
+  remoteCalls.push({ route: route.connectionId, method, argv: payload.argv })
+  return { code: 0, output: `loading\n${JSON.stringify(exported)}` }
+}
+let machinesOn = [{ name: 'laptop', messages: 120 }]
+const wrappedImpl = globalThis.__cadenceActivityImpl
+globalThis.__cadenceActivityImpl = async argv => {
+  if (argv.includes('--add-json')) {
+    activityCalls.push([...argv])
+    const added = JSON.parse(argv[argv.indexOf('--add-json') + 1])
+    machinesOn = [...machinesOn, { name: added.machine, messages: 40 }]
+    return { added: added.machine }
+  }
+  if (argv.includes('--remove')) {
+    activityCalls.push([...argv])
+    machinesOn = machinesOn.filter(row => row.name !== argv[argv.indexOf('--remove') + 1])
+    return { removed: true }
+  }
+  const report = await wrappedImpl(argv)
+  return argv[0] === 'wrapped' ? { ...report, machines: machinesOn, machines_skipped: [{ file: 'old.json', reason: 'not a Wrapped export' }] } : report
+}
+render(h(WrappedPage), { container: document.getElementById('m') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'wrapped renders with machines'))
+const picker = screen.getByRole('button', { name: /^Showing / })
+assert(picker.textContent.includes('2 machines'), `picker notes the machines: ${picker.textContent}`)
+fireEvent.click(picker)
+fireEvent.click(screen.getByRole('menuitem', { name: /Combine machines/ }))
+const sheet = await screen.findByRole('dialog', { name: 'Combine machines' })
+assert(sheet.textContent.includes('no chats, titles or project names'), 'sheet says only totals travel')
+assert(sheet.textContent.includes(`hermes cadence wrapped --export --year ${defaultYear()}`), 'sheet shows the export command')
+assert(sheet.textContent.includes('old.json') && sheet.textContent.includes('not a Wrapped export'), 'sheet lists skipped files with a reason')
+await waitFor(() => assert(sheet.textContent.includes('1 other machine is connected: vps.'), 'one remote per connection'))
+const wrappedBefore = activityCalls.filter(args => args[0] === 'wrapped' && args.length === 3).length
+fireEvent.click(screen.getByRole('button', { name: 'Add it' }))
+await waitFor(() => assert(sheet.textContent.includes('Added vps.'), 'adding reports the machine'))
+assert(screen.getByRole('button', { name: 'Refresh' }), 'a second press refreshes the machine')
+assert(remoteCalls.length === 1 && remoteCalls[0].route === 'vps' && remoteCalls[0].method === 'cli.exec', 'export runs once on the remote route')
+assert(JSON.stringify(remoteCalls[0].argv) === JSON.stringify(['--profile', 'ops', 'cadence', 'wrapped', '--export', '--year', String(defaultYear()), '--json']), `remote export argv: ${remoteCalls[0].argv}`)
+const addCall = activityCalls.find(args => args.includes('--add-json'))
+assert(addCall && JSON.parse(addCall[addCall.indexOf('--add-json') + 1]).machine === 'vps', 'the export is added on this machine')
+await waitFor(() => assert(activityCalls.filter(args => args[0] === 'wrapped' && args.length === 3).length > wrappedBefore, 'adding reloads the Wrapped'))
+await waitFor(() => assert(screen.getByRole('dialog').textContent.includes('vps'), 'the added machine is listed'))
+fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
+await waitFor(() => assert(activityCalls.some(args => args.includes('--remove') && args.includes('laptop') && args.includes(String(defaultYear()))), 'remove names the machine and year'))
+await waitFor(() => assert(screen.getByRole('dialog').textContent.includes('laptop is no longer counted.'), 'removal is confirmed'))
+fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+await waitFor(() => assert(!screen.queryByRole('dialog'), 'Escape closes the sheet'))
+sdkHost.requestProfile = async () => ({ code: 2, output: "cadence: error: unrecognized arguments: --export" })
+fireEvent.click(screen.getByRole('button', { name: /^Showing / }))
+fireEvent.click(screen.getByRole('menuitem', { name: /Combine machines/ }))
+const again = await screen.findByRole('dialog', { name: 'Combine machines' })
+await waitFor(() => assert(again.textContent.includes('Add it'), 'remote offered again'))
+fireEvent.click(screen.getByRole('button', { name: 'Add it' }))
+await waitFor(() => assert(again.textContent.includes('Could not add vps: install or update Cadence there first'), 'an old Cadence on the other machine gets a plain fix'))
+delete sdkHost.profileRoutes
+delete sdkHost.requestProfile
+globalThis.__cadenceActivityImpl = wrappedImpl
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
