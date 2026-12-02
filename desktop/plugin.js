@@ -1,15 +1,8 @@
-import {
-  Button,
-  host,
-  PALETTE_AREA,
-  ROUTES_AREA,
-  SIDEBAR_NAV_AREA,
-  Skeleton,
-  STATUSBAR_AREAS,
-  useQuery
-} from '@hermes/plugin-sdk'
+import * as sdk from '@hermes/plugin-sdk'
 import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
+
+const { Button, host, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, Skeleton, STATUSBAR_AREAS, useQuery } = sdk
 
 const ID = 'cadence'
 const ROUTE = '/cadence'
@@ -49,11 +42,44 @@ async function activity(argv) {
     }
   }
   response ||= await host.request('cli.exec', { argv: args, timeout: 90 })
+  return readCli(response)
+}
+
+function readCli(response) {
+  if (!response) throw new Error('No answer from Hermes')
   if (response.blocked) throw new Error(response.hint || 'The activity command was blocked')
   if (response.code) throw new Error(response.output || `Activity exited ${response.code}`)
   const payload = parseCli(response.output)
   if (payload.error) throw new Error(payload.error)
   return payload
+}
+
+async function remoteMachines() {
+  if (typeof host.profileRoutes !== 'function' || typeof host.requestProfile !== 'function') return []
+  const seen = new Set()
+  return (await host.profileRoutes()).filter(route => {
+    if (route.mode !== 'remote' || seen.has(route.connectionId)) return false
+    seen.add(route.connectionId)
+    return true
+  })
+}
+
+async function addRemoteMachine(route, year) {
+  const response = await host.requestProfile(
+    route,
+    'cli.exec',
+    { argv: ['--profile', route.targetProfile, 'cadence', 'wrapped', '--export', '--year', String(year), '--json'], timeout: 90 },
+    95000,
+    { spawnPriority: 'foreground' }
+  )
+  let payload
+  try {
+    payload = readCli(response)
+  } catch (error) {
+    if (/unrecognized arguments|invalid choice|unknown command|not found/i.test(error.message)) throw new Error('install or update Cadence there first')
+    throw error
+  }
+  return activity(['wrapped', '--add-json', JSON.stringify(payload)])
 }
 
 function Stat({ label, value, hint, rule }) {
