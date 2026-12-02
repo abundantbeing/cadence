@@ -562,5 +562,64 @@ delete sdkHost.profileRoutes
 delete sdkHost.requestProfile
 globalThis.__cadenceActivityImpl = wrappedImpl
 
+// --- Test 17: big numbers and names are never clipped or cut short ---
+const displayRule = source.match(/^\.hw-display\{.*?line-height:([\d.]+)/m)
+assert(displayRule && Number(displayRule[1]) >= 0.9, 'display text keeps enough line height for its glyphs')
+const longNames = {
+  ...wrappedFixture,
+  projects: { distinct: 9, top: [
+    { name: 'hermes-browser-extension-for-everyone', sessions: 239, messages: 9120 },
+    { name: 'kometstudiosweb', sessions: 217, messages: 8800 },
+    { name: 'a-really-long-repository-name-with-many-parts', sessions: 20, messages: 400 }
+  ] },
+  agents: (wrappedFixture.agents || []).map((agent, i) => (i ? agent : { ...agent, name: 'research-and-development-night-shift' }))
+}
+for (const fixture of [wrappedFixture, longNames]) {
+  for (const [key, Slide] of buildSlides(fixture)) {
+    const view = render(h(Slide, { c: palette('blue'), data: fixture, n: 2, colorway: 'blue', setColorway: () => {} }))
+    for (const element of view.container.querySelectorAll('.hw-display')) {
+      for (let node = element; node && node !== view.container; node = node.parentElement) {
+        const clips = ['hidden', 'clip'].includes(node.style.overflow) || ['hidden', 'clip'].includes(node.style.overflowX) || ['hidden', 'clip'].includes(node.style.overflowY)
+        assert(!clips, `${key}: "${element.textContent}" sits inside a box that clips it`)
+        assert(node.style.textOverflow !== 'ellipsis', `${key}: "${element.textContent}" is cut with an ellipsis`)
+      }
+      const lh = Number(element.style.lineHeight)
+      assert(!element.style.lineHeight || lh >= 0.9, `${key}: "${element.textContent}" line height ${element.style.lineHeight} is too tight`)
+    }
+    view.unmount()
+  }
+}
+
+// --- Test 18: the sigil's lines meet exactly ---
+const { sigilPetal, SIGIL, sigilLoops, sigilSpoke, sigilNodeRadius } = harness
+const weekendHeavy = { ...wrappedFixture, calendar: { ...wrappedFixture.calendar, weekday: [90, 1, 1, 1, 1, 1, 80] } }
+const skips = new Set()
+for (const fixture of [wrappedFixture, weekendHeavy, { ...wrappedFixture, year: 2027 }, { ...wrappedFixture, totals: { ...wrappedFixture.totals, messages: 7 } }]) {
+  const shape = sigilShape(fixture)
+  skips.add(shape.skip)
+  const near = (a, b) => Math.abs(a - b) < 1e-9
+  const turn = angle => ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+  const inner = SIGIL.ring * Math.cos((shape.skip * Math.PI) / shape.nodes.length)
+  shape.petals.forEach((petal, i) => {
+    assert(near(petal.angle, -Math.PI / 2 + i * shape.step), 'petals sit on the hours, midnight at the top')
+    const { tip, controls, end } = sigilPetal(shape, petal)
+    assert(end[1] === SIGIL.hub, 'each petal ends on the hub')
+    assert(tip <= inner - 1, 'petals stay inside the lines that join the dots')
+    assert(controls.every(([angle]) => Math.abs(angle - petal.angle) < shape.step / 2), 'petals never cross their neighbours')
+  })
+  assert(shape.nodes.length === 12, 'one dot for each month')
+  shape.nodes.forEach((node, i) => {
+    assert(near(node.angle, shape.petals[node.petal].angle), 'every dot sits on the line of a petal')
+    const [from, to] = sigilSpoke(shape, node)
+    assert(from > sigilPetal(shape, shape.petals[node.petal]).tip && to < SIGIL.ring - sigilNodeRadius(node) && from < to, 'each spoke runs from its petal tip to its dot without touching either')
+  })
+  const loops = sigilLoops(shape)
+  assert(loops.flat().sort((a, b) => a - b).join() === shape.nodes.map((_, i) => i).join(), 'the lines pass through every dot exactly once')
+  assert(12 % shape.sides === 0 && shape.corners.length === shape.sides, 'the hub shape divides the months evenly')
+  for (const corner of shape.corners) assert(shape.nodes.some(node => near(turn(node.angle), turn(corner))), 'every hub corner points at a dot')
+}
+assert(skips.has(1) && skips.has(2), 'weekday-heavy years get a ring, weekend-heavy years get a star')
+
+assert(reactWarnings.length === 0, `React list keys must be unique and present:\n${[...new Set(reactWarnings)].join('\n')}`)
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
