@@ -4604,6 +4604,75 @@ function MachinesSheet({ c, data, year, reload, onClose }) {
   })
 }
 
+function WrappedMessage({ title, body, action }) {
+  const c = palette('blue')
+  return jsxs('div', {
+    className: 'hw-root',
+    style: { background: `radial-gradient(120% 90% at 50% 0%, ${c.bg} 0%, ${c.deep} 70%)`, color: c.ink },
+    children: [
+      jsx('style', { children: WRAPPED_CSS }),
+      jsxs('div', {
+        style: { '--u': '4px', maxWidth: 420, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, position: 'relative' },
+        children: [
+          jsx('div', { className: 'hw-eyebrow hw-pulse', style: { color: c.soft }, children: 'Hermes Wrapped' }),
+          jsx('div', { className: 'hw-display', style: { fontSize: 40 }, children: title }),
+          body ? jsx('div', { className: 'hw-body', style: { fontSize: 14, color: c.soft }, children: body }) : null,
+          action || null
+        ]
+      })
+    ]
+  })
+}
+
+function agentArgs(agent) {
+  return agent ? ['--agent', agent] : []
+}
+
+function WrappedPage() {
+  const thisYear = defaultYear()
+  const [year, setYear] = useState(thisYear)
+  const [agent, setAgentState] = useState(() => readKey(WRAPPED_KEYS.agent, ''))
+  const setAgent = next => {
+    setAgentState(next)
+    saveView(WRAPPED_KEYS.agent, next)
+  }
+  useEffect(() => {
+    void ensureDisplayFont()
+  }, [])
+  const report = useQuery({
+    queryKey: ['cadence', 'wrapped', year, agent],
+    queryFn: () => activity(['wrapped', '--year', String(year), ...agentArgs(agent)]),
+    staleTime: 600000
+  })
+  const c = palette('blue')
+  const pill = (label, onClick) => jsx('button', {
+    type: 'button',
+    className: 'hw-pill',
+    style: { border: `1px solid ${c.ink}`, color: c.ink, background: 'transparent', alignSelf: 'flex-start' },
+    onClick,
+    children: label
+  })
+  if (report.error) {
+    return jsx(WrappedMessage, {
+      title: 'Could not load',
+      body: report.error.message,
+      action: agent ? pill('Show all agents', () => setAgent('')) : pill('Try again', () => void report.refetch())
+    })
+  }
+  if (report.isLoading || !report.data) {
+    return jsx(WrappedMessage, { title: 'Reading your year', body: agent ? `Counting every chat ${agent} had on this machine. Nothing is uploaded.` : 'Counting every chat across all your agents on this machine. Nothing is uploaded.' })
+  }
+  const data = report.data
+  if (data.empty) {
+    return jsx(WrappedMessage, {
+      title: `No chats in ${year} yet`,
+      body: year === thisYear ? 'Talk to Hermes and come back. Your year fills in as you go.' : 'Hermes found nothing for that year on this machine.',
+      action: agent ? pill('Show all agents', () => setAgent('')) : otherYearOf(year) ? pill(year === thisYear ? `See ${otherYearOf(year)}` : `Back to ${thisYear}`, () => setYear(otherYearOf(year))) : null
+    })
+  }
+  return jsx(WrappedStory, { data, year, setYear, agent, setAgent, reload: () => report.refetch() }, `${year}-${agent}`)
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
