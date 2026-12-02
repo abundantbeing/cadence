@@ -2280,6 +2280,89 @@ function AscentSlide({ c, data }) {
   })
 }
 
+function agentCount(data) {
+  return (data.agents || []).length
+}
+
+function agentNote(data) {
+  if (data.scope === 'agent' && data.agent) return data.agent
+  const count = agentCount(data)
+  return count > 1 ? `${count} agents` : ''
+}
+
+const SUPERLATIVES = [
+  ['messages', 'Main character'],
+  ['pushes', 'The shipper'],
+  ['mad', 'Took the heat'],
+  ['tokens', 'Deep thinker'],
+  ['active_days', 'Most loyal'],
+  ['tool_calls', 'Busiest hands']
+]
+
+function superlatives(agents) {
+  const badges = {}
+  for (const [field, label] of SUPERLATIVES) {
+    const ranked = agents.filter(agent => (agent[field] || 0) > 0 && !badges[agent.name])
+      .sort((a, b) => (b[field] || 0) - (a[field] || 0))
+    if (ranked.length) badges[ranked[0].name] = label
+  }
+  return badges
+}
+
+function PantheonSlide({ c, data }) {
+  const agents = data.agents || []
+  const shown = agents.slice(0, 5)
+  const badges = superlatives(agents)
+  const lead = Math.max(1, ...agents.map(agent => agent.messages))
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Rings, { c, opacity: 0.12 }),
+      jsx(Eyebrow, { c, children: 'Your pantheon' }),
+      jsxs(Stage, {
+        children: [
+          jsx(Big, { c, size: 15, ms: 150, style: { marginTop: u(8) }, fit: `${agents.length} agents.`, children: `${agents.length} agents.` }),
+          jsx(Line, { c, ms: 350, soft: true, style: { fontSize: u(4.2) }, children: 'One year. Every number here counts them all.' }),
+        ]
+      }),
+      jsx('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: u(3.2) },
+        children: shown.map((agent, i) => jsxs('div', {
+          className: 'hw-rise',
+          style: { display: 'flex', flexDirection: 'column', gap: u(1.1), ...delay(500 + i * 140) },
+          children: [
+            jsxs('div', {
+              style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: u(2) },
+              children: [
+                jsxs('div', {
+                  style: { display: 'flex', alignItems: 'baseline', gap: u(2), flex: 1, minWidth: 0, containerType: 'inline-size' },
+                  children: [
+                    jsx('span', { className: 'hw-mono', style: { color: c.accent, fontSize: u(2.6) }, children: String(i + 1).padStart(2, '0') }),
+                    jsx('span', { className: 'hw-display', style: { fontSize: fitSize(agent.name, i ? 6.4 : 8, 84), color: i ? c.ink : c.accent, whiteSpace: 'nowrap' }, children: agent.name })
+                  ]
+                }),
+                badges[agent.name] ? jsx('span', { className: 'hw-chip', style: { border: `1px solid ${c.faint}`, color: c.soft, fontSize: u(1.9), padding: `${u(0.6)} ${u(1.8)}`, whiteSpace: 'nowrap' }, children: badges[agent.name] }) : null
+              ]
+            }),
+            jsx(Bar, { c, share: agent.messages / lead, tint: c.chips[i % c.chips.length], ms: 600 + i * 140 }),
+            jsx('div', {
+              className: 'hw-mono',
+              style: { color: c.soft, fontSize: u(2.3), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+              children: [
+                `${fmt(agent.messages)} msgs`,
+                `${Math.round((agent.share || 0) * 100)}%`,
+                agent.pushes ? `${fmt(agent.pushes)} pushes` : `${fmt(agent.active_days)} days`,
+                agent.top_model || ''
+              ].filter(Boolean).join(' · ')
+            })
+          ]
+        }, agent.name))
+      }),
+      agents.length > shown.length ? jsx(Line, { c, ms: 1300, soft: true, style: { marginTop: u(2.4), fontSize: u(2.8) }, children: `And ${agents.length - shown.length} more.` }) : null
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
