@@ -2394,6 +2394,280 @@ function buildSlides(data) {
   return slides
 }
 
+function fitFont(ctx, text, maxWidth, size, family, weight = 700) {
+  let current = size
+  ctx.font = `${weight} ${current}px ${family}`
+  while (current > 8 && ctx.measureText(text).width > maxWidth) {
+    current -= Math.max(1, current * 0.05)
+    ctx.font = `${weight} ${current}px ${family}`
+  }
+  return current
+}
+
+function wrapLines(ctx, text, maxWidth) {
+  const words = String(text).split(/\s+/)
+  const lines = []
+  let line = ''
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word
+    if (ctx.measureText(next).width > maxWidth && line) {
+      lines.push(line)
+      line = word
+    } else {
+      line = next
+    }
+  }
+  if (line) lines.push(line)
+  return lines
+}
+
+function roundedRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+function paintRays(ctx, c, cx, cy, radius, count, alpha) {
+  ctx.save()
+  ctx.strokeStyle = rgba(c.ink, alpha)
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.PI * 2 * i) / count
+    ctx.lineWidth = i % 4 === 0 ? 2 : 1
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function paintGrain(ctx, c, W, H) {
+  ctx.save()
+  ctx.fillStyle = rgba(c.ink, c.light ? 0.05 : 0.06)
+  const step = Math.max(6, Math.round(Math.min(W, H) / 150))
+  for (let y = step / 2; y < H; y += step) {
+    for (let x = ((y / step) % 2) * (step / 2); x < W; x += step) {
+      ctx.fillRect(x, y, 1.2, 1.2)
+    }
+  }
+  ctx.restore()
+}
+
+function tileLabel(ctx, c, text, x, y, size) {
+  ctx.font = `500 ${size}px ${MONO_FONT}`
+  ctx.fillStyle = c.soft
+  ctx.textBaseline = 'top'
+  const label = String(text).toUpperCase().split('').join(String.fromCharCode(8202))
+  ctx.fillText(label, x, y)
+}
+
+function fringeText(ctx, c, text, x, y, size) {
+  if (!c || !c.chroma) return
+  const shift = Math.max(1, size * 0.025)
+  const tint = ctx.fillStyle
+  ctx.save()
+  ctx.globalAlpha *= 0.6
+  ctx.fillStyle = WING_RED
+  ctx.fillText(text, x - shift, y)
+  ctx.fillStyle = WING_GREEN
+  ctx.fillText(text, x + shift, y)
+  ctx.restore()
+  ctx.fillStyle = tint
+}
+
+function displayText(ctx, text, x, top, size, tint, c) {
+  ctx.font = `700 ${size}px ${DISPLAY_FONT}`
+  ctx.fillStyle = tint
+  ctx.textBaseline = 'alphabetic'
+  const metrics = ctx.measureText(text)
+  const ascent = metrics.actualBoundingBoxAscent || size * 0.76
+  const descent = Math.max(metrics.actualBoundingBoxDescent || 0, size * 0.04)
+  fringeText(ctx, c, text, x, top + ascent, size)
+  ctx.fillText(text, x, top + ascent)
+  return top + ascent + descent
+}
+
+function subText(ctx, c, text, x, top, size, maxWidth, lines = 1) {
+  ctx.font = `400 ${size}px ${SANS_FONT}`
+  ctx.fillStyle = c.soft
+  ctx.textBaseline = 'top'
+  const rows = wrapLines(ctx, text, maxWidth).slice(0, lines)
+  rows.forEach((line, i) => ctx.fillText(line, x, top + i * size * 1.3))
+  return top + rows.length * size * 1.3
+}
+
+function tileFrame(ctx, c, r, s, label) {
+  const pad = s * 0.6
+  const labelSize = s * 0.42
+  tileLabel(ctx, c, label, r.x + pad, r.y + pad, labelSize)
+  return { pad, top: r.y + pad + labelSize * 1.6, bottom: r.y + r.h - pad, width: r.w - pad * 2 }
+}
+
+function cardTiles(data, c) {
+  const spark = sparkStat(data)
+  const lead = data.models.top[0]
+  const month = data.peaks.month
+  return {
+    hero(ctx, r, s) {
+      const f = tileFrame(ctx, c, r, s, 'Messages')
+      const text = fmt(data.totals.messages)
+      const subSize = s * 0.5
+      const barRoom = Math.max(s * 1.2, r.h * 0.3)
+      const room = (f.bottom - f.top - subSize * 1.3 - barRoom - s * 0.6) / 0.8
+      const size = fitFont(ctx, text, f.width, Math.max(s, Math.min(r.h * 0.38, room)), DISPLAY_FONT)
+      const spare = f.width - ctx.measureText(text).width
+      const ring = Math.min(r.h * 0.26, spare / 2.5)
+      if (ring > s * 1.3) paintSigil(ctx, c, data, r.x + r.w - f.pad - ring * 1.05, r.y + f.pad + ring * 1.05, ring)
+      let y = displayText(ctx, text, r.x + f.pad, f.top, size, c.accent, c)
+      y = subText(ctx, c, `${fmt(data.totals.sessions)} sessions · ${fmt(data.totals.active_days)} active days`, r.x + f.pad, y + s * 0.2, subSize, f.width)
+      const monthly = data.calendar.monthly
+      const max = Math.max(1, ...monthly)
+      const top = y + s * 0.4
+      const height = f.bottom - top
+      const gap = s * 0.18
+      const w = (f.width - gap * 11) / 12
+      monthly.forEach((value, i) => {
+        const h = Math.max(s * 0.12, (value / max) * height)
+        ctx.fillStyle = month && i === month.index ? c.accent : rgba(c.ink, 0.28)
+        roundedRect(ctx, r.x + f.pad + i * (w + gap), top + height - h, w, h, s * 0.12)
+        ctx.fill()
+      })
+    },
+    streak(ctx, r, s) {
+      const f = tileFrame(ctx, c, r, s, 'Streak')
+      const text = String(data.streak.longest)
+      const subSize = s * 0.46
+      const room = (f.bottom - f.top - subSize * 1.3 - s * 0.2) / 0.8
+      const size = fitFont(ctx, text, f.width * 0.45, Math.max(s * 0.8, Math.min(r.h * 0.42, room)), DISPLAY_FONT)
+      const numberWidth = ctx.measureText(text).width
+      const y = displayText(ctx, text, r.x + f.pad, f.top, size, c.chips[0], c)
+      subText(ctx, c, data.streak.longest === 1 ? 'day in a row' : 'days in a row', r.x + f.pad, y + s * 0.15, subSize, f.width)
+      const dots = Math.min(data.streak.longest, 12)
+      const left = r.x + f.pad + numberWidth + s * 0.5
+      const dot = Math.min(s * 0.42, size * 0.3, (r.x + r.w - f.pad - left) / 13.5)
+      if (dot < s * 0.12) return
+      for (let i = 0; i < dots; i += 1) {
+        ctx.fillStyle = c.chips[0]
+        ctx.globalAlpha = 0.45 + (0.55 * (i + 1)) / dots
+        ctx.beginPath()
+        ctx.arc(left + dot / 2 + i * dot * 1.12, y - dot / 2 - size * 0.04, dot / 2.4, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+    },
+    ascent(ctx, r, s) {
+      const f = tileFrame(ctx, c, r, s, 'Ascent')
+      const text = data.ascent.tier.toUpperCase()
+      const scoreSize = s * 0.42
+      const scoreTop = f.bottom - scoreSize * 1.2
+      const room = scoreTop - f.top - s * 0.3
+      const size = fitFont(ctx, text, f.width - s * 1.2, Math.max(s * 0.6, Math.min(s * 1.25, room - s * 0.6)), DISPLAY_FONT)
+      ctx.font = `700 ${size}px ${DISPLAY_FONT}`
+      const width = ctx.measureText(text).width + s * 1.1
+      const height = size + s * 0.6
+      const y = f.top + (room - height) / 2
+      ctx.strokeStyle = c.chips[1]
+      ctx.lineWidth = Math.max(2, s * 0.08)
+      roundedRect(ctx, r.x + f.pad, y, width, height, height / 2)
+      ctx.stroke()
+      ctx.fillStyle = c.chips[1]
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, r.x + f.pad + s * 0.55, y + height / 2 + size * 0.04)
+      ctx.font = `500 ${scoreSize}px ${MONO_FONT}`
+      ctx.fillStyle = c.soft
+      ctx.textBaseline = 'top'
+      ctx.fillText(`${data.ascent.score} / 100`, r.x + f.pad, scoreTop)
+    },
+    month(ctx, r, s) {
+      bigTile(ctx, c, r, s, 'Best month', month ? MONTH_SHORT[month.index].toUpperCase() : '—', month ? `${fmt(month.messages)} messages` : '', c.chips[2])
+    },
+    hour(ctx, r, s) {
+      bigTile(ctx, c, r, s, 'Peak hour', data.peaks.hour ? data.peaks.hour.label : '—', data.peaks.chronotype.label, c.chips[3])
+    },
+    model(ctx, r, s) {
+      bigTile(ctx, c, r, s, 'Top model', lead ? lead.model.toUpperCase() : '—', lead ? `${Math.round(lead.share * 100)}% of tokens · ${data.models.distinct} models` : '', c.chips[4])
+    },
+    spark(ctx, r, s) {
+      bigTile(ctx, c, r, s, spark.label, fmt(spark.value), spark.sub, c.chips[1])
+    },
+    mood(ctx, r, s) {
+      const lead = moodLead(data.mood)
+      bigTile(ctx, c, r, s, lead.label.replace(/^You /, ''), `${fmt(lead.value)}×`, lead.note, lead.tone === 'kind' ? c.chips[0] : c.chips[3])
+    },
+    archetype(ctx, r, s) {
+      const f = tileFrame(ctx, c, r, s, 'Archetype')
+      const sigilSize = Math.min(r.h - s * 0.8, r.w * 0.4)
+      if (r.w > r.h * 1.7 && sigilSize > s * 2.4) {
+        paintSigil(ctx, c, data, r.x + r.w - f.pad - sigilSize / 2, r.y + r.h / 2, sigilSize / 2.15)
+        f.width -= sigilSize + s * 0.4
+      }
+      const name = data.archetype.name.toUpperCase()
+      const subSize = s * 0.44
+      const room = (f.bottom - f.top - subSize * 2.6 - s * 0.2) / 0.8
+      const size = fitFont(ctx, name, f.width, Math.max(s * 0.7, Math.min(r.h * 0.34, s * 2.2, room)), DISPLAY_FONT)
+      const y = displayText(ctx, name, r.x + f.pad, f.top, size, c.accent, c)
+      subText(ctx, c, data.archetype.tagline, r.x + f.pad, y + s * 0.2, subSize, f.width, 2)
+    },
+    activity(ctx, r, s) {
+      const f = tileFrame(ctx, c, r, s, `${data.year} activity`)
+      const daily = data.calendar.daily
+      const start = new Date(`${data.calendar.start}T00:00:00`)
+      const offset = (start.getDay() + 6) % 7
+      const weeks = Math.ceil((daily.length + offset) / 7)
+      const availH = f.bottom - f.top - s * 0.1
+      const cellH = availH / 7
+      const cellW = Math.min(f.width / weeks, cellH * 2.2)
+      const gap = Math.min(cellW, cellH) * 0.2
+      const max = Math.max(1, ...daily)
+      const left = r.x + f.pad + (f.width - cellW * weeks) / 2
+      const top = f.top + s * 0.1
+      daily.forEach((value, i) => {
+        const slot = i + offset
+        const step = value ? Math.min(4, 1 + Math.floor((value / max) * 4)) : 0
+        ctx.fillStyle = step ? rgba(c.accent, [0, 0.32, 0.55, 0.78, 1][step]) : rgba(c.ink, 0.08)
+        ctx.fillRect(left + Math.floor(slot / 7) * cellW, top + (slot % 7) * cellH, cellW - gap, cellH - gap)
+      })
+    }
+  }
+}
+
+function bigTile(ctx, c, r, s, label, value, sub, tint) {
+  const f = tileFrame(ctx, c, r, s, label)
+  const subSize = s * 0.42
+  const subTop = sub ? f.bottom - subSize * 1.25 : f.bottom
+  const room = subTop - f.top - s * 0.3
+  let size = fitFont(ctx, value, f.width, Math.max(s * 0.6, Math.min(s * 2.6, room / 0.8)), DISPLAY_FONT)
+  ctx.textBaseline = 'alphabetic'
+  const metrics = ctx.measureText(value)
+  const tall = (metrics.actualBoundingBoxAscent || size * 0.76) + (metrics.actualBoundingBoxDescent || 0)
+  if (tall > room) size *= room / tall
+  ctx.font = `700 ${size}px ${DISPLAY_FONT}`
+  const fitted = ctx.measureText(value)
+  const height = (fitted.actualBoundingBoxAscent || size * 0.76) + (fitted.actualBoundingBoxDescent || 0)
+  displayText(ctx, value, r.x + f.pad, f.top + Math.max(0, (room - height) / 2), size, tint, c)
+  if (sub) subText(ctx, c, sub, r.x + f.pad, subTop, subSize, f.width)
+}
+
+const BENTO = {
+  wide: { cols: 4, rows: 3, tiles: [['hero', 0, 0, 2, 2], ['streak', 2, 0, 1, 1], ['ascent', 3, 0, 1, 1], ['archetype', 2, 1, 2, 1], ['model', 0, 2, 1, 1], ['spark', 1, 2, 1, 1], ['activity', 2, 2, 2, 1]] },
+  square: { cols: 3, rows: 4, tiles: [['hero', 0, 0, 2, 2], ['streak', 2, 0, 1, 1], ['ascent', 2, 1, 1, 1], ['month', 0, 2, 1, 1], ['spark', 1, 2, 1, 1], ['model', 2, 2, 1, 1], ['archetype', 0, 3, 1, 1], ['activity', 1, 3, 2, 1]] },
+  portrait: { cols: 3, rows: 5, tiles: [['hero', 0, 0, 2, 2], ['streak', 2, 0, 1, 1], ['ascent', 2, 1, 1, 1], ['month', 0, 2, 1, 1], ['hour', 1, 2, 1, 1], ['model', 2, 2, 1, 1], ['spark', 0, 3, 1, 1], ['mood', 1, 3, 1, 1], ['archetype', 2, 3, 1, 1], ['activity', 0, 4, 3, 1]] },
+  story: { cols: 2, rows: 8, tiles: [['hero', 0, 0, 2, 2], ['streak', 0, 2, 1, 1], ['ascent', 1, 2, 1, 1], ['month', 0, 3, 1, 1], ['hour', 1, 3, 1, 1], ['model', 0, 4, 2, 1], ['spark', 0, 5, 1, 1], ['mood', 1, 5, 1, 1], ['archetype', 0, 6, 2, 1], ['activity', 0, 7, 2, 1]] }
+}
+
+function shapeOf(W, H) {
+  const ratio = W / H
+  if (ratio >= 1.5) return 'wide'
+  if (ratio >= 0.9) return 'square'
+  if (ratio >= 0.7) return 'portrait'
+  return 'story'
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
