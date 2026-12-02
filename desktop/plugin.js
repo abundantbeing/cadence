@@ -3711,6 +3711,153 @@ function paintVideoFrame(ctx, run, t) {
   ctx.fillRect(0, 0, W * progress, Math.max(3, s * 0.1))
 }
 
+function midiHz(note) {
+  return 440 * Math.pow(2, (note - 69) / 12)
+}
+
+function noiseBuffer(audio) {
+  const buffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate)
+  const channel = buffer.getChannelData(0)
+  let seed = 7
+  for (let i = 0; i < channel.length; i += 1) {
+    seed = (seed * 16807) % 2147483647
+    channel[i] = (seed / 2147483647) * 2 - 1
+  }
+  return buffer
+}
+
+function scoreVideo(audio, out, plan, t0) {
+  const { mood, beat } = plan
+  const noise = noiseBuffer(audio)
+  const bus = audio.createGain()
+  bus.gain.value = 0.9
+  const squash = audio.createDynamicsCompressor()
+  squash.threshold.value = -14
+  squash.ratio.value = 4
+  bus.connect(squash)
+  squash.connect(out)
+  const tone = (type, freq, at, length, level, cutoff) => {
+    const osc = audio.createOscillator()
+    const amp = audio.createGain()
+    const filter = audio.createBiquadFilter()
+    osc.type = type
+    osc.frequency.setValueAtTime(freq, at)
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(cutoff || 4000, at)
+    amp.gain.setValueAtTime(0.0001, at)
+    amp.gain.exponentialRampToValueAtTime(level, at + 0.012)
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + length)
+    osc.connect(filter)
+    filter.connect(amp)
+    amp.connect(bus)
+    osc.start(at)
+    osc.stop(at + length + 0.05)
+  }
+  const hiss = (at, length, level, type, from, to) => {
+    const src = audio.createBufferSource()
+    const filter = audio.createBiquadFilter()
+    const amp = audio.createGain()
+    src.buffer = noise
+    filter.type = type
+    filter.frequency.setValueAtTime(from, at)
+    if (to) filter.frequency.exponentialRampToValueAtTime(to, at + length)
+    amp.gain.setValueAtTime(0.0001, at)
+    amp.gain.exponentialRampToValueAtTime(level, at + Math.min(0.01, length / 4))
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + length)
+    src.connect(filter)
+    filter.connect(amp)
+    amp.connect(bus)
+    src.start(at)
+    src.stop(at + length + 0.05)
+  }
+  const kick = (at, level = 0.9) => {
+    const osc = audio.createOscillator()
+    const amp = audio.createGain()
+    osc.frequency.setValueAtTime(mood.feel === 'heavy' ? 140 : 120, at)
+    osc.frequency.exponentialRampToValueAtTime(42, at + 0.14)
+    amp.gain.setValueAtTime(level, at)
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.32)
+    osc.connect(amp)
+    amp.connect(bus)
+    osc.start(at)
+    osc.stop(at + 0.36)
+  }
+  const snare = (at, level = 0.32) => hiss(at, 0.18, level, 'bandpass', 1800)
+  const hat = (at, level = 0.1) => hiss(at, 0.05, level, 'highpass', 7000)
+  const impact = at => {
+    kick(at, 1)
+    hiss(at, 1.2, 0.22, 'lowpass', 2400, 120)
+    tone('sine', midiHz(mood.root - 12), at, 1.4, 0.5, 300)
+  }
+  const whoosh = at => hiss(at - 0.25, 0.4, 0.12, 'bandpass', 600, 5000)
+  const riser = (at, length) => hiss(at - length, length, 0.16, 'bandpass', 300, 9000)
+  const note = degree => {
+    const octave = Math.floor(degree / mood.scale.length)
+    const step = ((degree % mood.scale.length) + mood.scale.length) % mood.scale.length
+    return mood.root + 12 * octave + mood.scale[step]
+  }
+  const progression = [0, 5, 3, 4]
+  const sceneAt = key => plan.scenes.find(scene => scene.key === key)
+  const intro = plan.scenes[0]
+  const finale = plan.scenes[plan.scenes.length - 1]
+  const reveal = sceneAt('archetype')
+  for (let b = 0; b < plan.beats; b += 1) {
+    const at = t0 + b * beat
+    const time = b * beat
+    const inIntro = time < intro.length - 0.01
+    const inFinale = time >= finale.start - 0.01
+    const bar = Math.floor(b / 4)
+    const chord = progression[bar % progression.length]
+    const pos = b % 4
+    if (pos === 0) {
+      const pad = inFinale ? 4 : 1
+      ;[0, 2, 4].forEach(offset => tone(mood.lead === 'sawtooth' ? 'sawtooth' : 'triangle', midiHz(note(chord + offset) + 12), at, beat * 4 * pad, 0.05, inIntro ? 900 : 2200))
+      tone('sine', midiHz(note(chord) - 12), at, beat * 3.6, 0.22, 400)
+    }
+    if (inIntro || inFinale) {
+      if (pos === 0 && !inFinale) hat(at, 0.05)
+      continue
+    }
+    if (mood.feel === 'house') {
+      kick(at)
+      hat(at + beat / 2, 0.12)
+      if (pos % 2 === 1) snare(at, 0.26)
+      tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.4, 0.12, 700)
+    } else if (mood.feel === 'heavy') {
+      kick(at)
+      kick(at + beat / 2, 0.6)
+      if (pos % 2 === 1) snare(at, 0.4)
+      hat(at + beat / 4, 0.08)
+      hat(at + (beat * 3) / 4, 0.08)
+      tone('sawtooth', midiHz(note(chord) - 12), at, beat * 0.45, 0.16, 500)
+      tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.45, 0.14, 500)
+    } else if (mood.feel === 'lofi') {
+      if (pos === 0 || (pos === 2 && b % 8 !== 2)) kick(at, 0.7)
+      if (pos % 2 === 1) snare(at, 0.2)
+      hat(at, 0.06)
+      hat(at + beat * 0.6, 0.05)
+      if (pos === 0 || pos === 2) tone('triangle', midiHz(note(chord + [4, 2][pos / 2]) + 12), at + beat * 0.1, beat * 1.4, 0.06, 1600)
+    } else {
+      if (pos % 2 === 0) kick(at, 0.8)
+      if (pos % 2 === 1) snare(at, 0.24)
+      hat(at + beat / 2, 0.08)
+      const arp = [0, 2, 4, 7]
+      for (let i = 0; i < 4; i += 1) {
+        tone(mood.lead, midiHz(note(chord + arp[(b * 4 + i) % 4]) + 12), at + (i * beat) / 4, beat / 4, mood.feel === 'bright' ? 0.05 : 0.04, mood.feel === 'bright' ? 3200 : 2400)
+      }
+    }
+  }
+  plan.scenes.forEach((scene, i) => {
+    if (i) whoosh(t0 + scene.start)
+  })
+  if (reveal) {
+    riser(t0 + reveal.start, Math.min(reveal.start, beat * 4))
+    impact(t0 + reveal.start + reveal.length * 0.12)
+  }
+  impact(t0 + plan.scenes[1].start)
+  impact(t0 + finale.start)
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
