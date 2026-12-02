@@ -305,5 +305,20 @@ screen.getByText('Copy caption')
 const progress = document.querySelectorAll('[aria-label^="Go to slide"]')
 assert(progress.length === buildSlides(wrappedFixture).length, 'one progress segment per slide')
 
+// --- Test 6: colorway and handle choices persist on the device ---
+fireEvent.click(screen.getByRole('radio', { name: 'Mono' }))
+assert(localStorage.getItem('hermes.cadence.wrapped.colorway') === 'mono', 'colorway should persist')
+const handleInput = document.querySelector('input[placeholder="@you"]')
+fireEvent.change(handleInput, { target: { value: '@komet<script>' } })
+assert(localStorage.getItem('hermes.cadence.wrapped.handle') === '@kometscript', 'handle should keep only safe characters')
+fireEvent.click(screen.getByRole('radio', { name: 'Story' }))
+assert(localStorage.getItem('hermes.cadence.wrapped.size') === 'story', 'size should persist')
+
+// --- Test 7: close returns to Cadence ---
+fireEvent.click(screen.getByRole('button', { name: 'Close Hermes Wrapped' }))
+assert(navigations.at(-1) === '/cadence', 'close should go back to Cadence')
+assert(WRAPPED_ROUTE === '/hermes-wrapped', 'wrapped route should stay one segment')
+w.unmount()
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
