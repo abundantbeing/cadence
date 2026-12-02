@@ -2934,6 +2934,95 @@ function paintPoster(ctx, c, data, W, H, handle) {
   paintStatGrid(ctx, c, stats.slice(0, count), { x: m - s * 0.45, y: gridTop, w: W - m * 2 + s * 0.9, h: bottom - gridTop }, cols, s)
 }
 
+let displayFace = null
+
+function ensureDisplayFont() {
+  if (!displayFace) {
+    try {
+      if (typeof FontFace !== 'function' || typeof document === 'undefined' || !document.fonts) return Promise.resolve()
+      displayFace = new FontFace(DISPLAY_FAMILY, `url(data:font/woff2;base64,${DISPLAY_WOFF2}) format('woff2')`, { weight: '700', style: 'normal', display: 'swap' })
+      document.fonts.add(displayFace)
+      displayFace.load().catch(() => undefined)
+    } catch {
+      return Promise.resolve()
+    }
+  }
+  return displayFace.loaded.catch(() => undefined)
+}
+
+async function loadCardFonts() {
+  try {
+    await ensureDisplayFont()
+    if (!document.fonts || typeof document.fonts.load !== 'function') return
+    await Promise.all([
+      document.fonts.load(`700 64px ${DISPLAY_FONT}`),
+      document.fonts.load(`500 24px ${MONO_FONT}`),
+      document.fonts.load(`600 24px ${MONO_FONT}`)
+    ])
+  } catch {
+    return
+  }
+}
+
+function paintCard(canvas, { data, colorway, layout, size, handle }) {
+  const spec = CARD_SIZES[size] || CARD_SIZES.square
+  const c = palette(colorway)
+  canvas.width = spec.w
+  canvas.height = spec.h
+  const ctx = canvas.getContext && canvas.getContext('2d')
+  if (!ctx) return false
+  ctx.save()
+  const gradient = ctx.createLinearGradient(0, 0, spec.w, spec.h)
+  gradient.addColorStop(0, c.bg)
+  gradient.addColorStop(1, c.deep)
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, spec.w, spec.h)
+  paintGrain(ctx, c, spec.w, spec.h)
+  if (layout === 'poster') paintPoster(ctx, c, data, spec.w, spec.h, handle)
+  else paintBento(ctx, c, data, spec.w, spec.h, handle)
+  ctx.restore()
+  return true
+}
+
+function cardFileName(data, size, layout) {
+  return `hermes-wrapped-${data.year}-${layout}-${size}.png`
+}
+
+function canvasBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    if (typeof canvas.toBlob !== 'function') {
+      reject(new Error('This browser cannot export images'))
+      return
+    }
+    canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('The card could not be exported'))), 'image/png')
+  })
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.rel = 'noopener'
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+async function copyText(text) {
+  if (typeof sdk.writeClipboardText === 'function') {
+    await sdk.writeClipboardText(text)
+    return
+  }
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+  throw new Error('Clipboard is not available here')
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
