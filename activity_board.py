@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 PLUGIN_ID = "cadence"
-PLUGIN_VERSION = "1.1.0"
+PLUGIN_VERSION = "1.2.0"
 HEATMAP_WEEKS = 53
 STRETCH_GAP_SECONDS = 30 * 60
 EXCLUDED_SOURCES = frozenset({
