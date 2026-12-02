@@ -216,3 +216,248 @@ def _duration_label(seconds: float) -> str:
     return board._duration_label(seconds)
 
 
+class _Tally:
+    def __init__(self, year: int) -> None:
+        self.year = year
+        self.start = date(year, 1, 1)
+        span = (date(year + 1, 1, 1) - self.start).days
+        self.daily = [0] * span
+        self.hourly = [0] * 24
+        self.weekday = [0] * 7
+        self.monthly = [0] * 12
+        self.streak_days: set[str] = set()
+        self.messages = 0
+        self.user_messages = 0
+        self.assistant_messages = 0
+        self.sessions: set[str] = set()
+        self.session_messages: Counter[str] = Counter()
+        self.session_info: dict[str, dict[str, Any]] = {}
+        self.tokens = 0.0
+        self.models: Counter[tuple[str, str]] = Counter()
+        self.tools: Counter[str] = Counter()
+        self.shipping: Counter[str] = Counter()
+        self.commands = 0
+        self.mood: Counter[str] = Counter()
+        self.emoji: Counter[str] = Counter()
+        self.mad_days: Counter[str] = Counter()
+        self.phrases: dict[str, Counter[str]] = {"mad": Counter(), "thanks": Counter()}
+        self.words = 0
+        self.longest_message = 0
+        self.questions = 0
+        self.projects: dict[str, Counter[str]] = defaultdict(Counter)
+        self.platforms: Counter[str] = Counter()
+        self.rewinds = 0
+        self.subagent_sessions = 0
+        self.stretch: Optional[dict[str, Any]] = None
+        self.busiest: Optional[dict[str, Any]] = None
+        self.first: Optional[tuple[float, str]] = None
+        self.last: Optional[tuple[float, str]] = None
+        self.previous_messages = 0
+        self.profiles: list[str] = []
+        self.agents: list[dict[str, Any]] = []
+        self.store_days: set[str] = set()
+        self.extra_sessions = 0
+        self.machines: list[dict[str, Any]] = []
+        self.machines_skipped: list[dict[str, str]] = []
+
+
+def _personal_sessions(conn, cols: set[str]) -> dict[str, dict[str, Any]]:
+    wanted = (
+        "id", "source", "parent_session_id", "title", "model", "billing_provider",
+        "git_repo_root", "cwd", "rewind_count",
+    )
+    select = ", ".join(name if name in cols else f"NULL AS {name}" for name in wanted)
+    tokens = board._token_sql(cols)
+    rows = conn.execute(f"SELECT {select}, ({tokens}) AS tokens FROM sessions").fetchall()
+    by_id = {row["id"]: dict(row) for row in rows}
+    personal: dict[str, dict[str, Any]] = {}
+    for sid, row in by_id.items():
+        source = row["source"] or ""
+        parent = by_id.get(row["parent_session_id"]) if row["parent_session_id"] else None
+        if source in board.EXCLUDED_SOURCES:
+            continue
+        if parent is not None and (parent["source"] or "") in board.EXCLUDED_SOURCES:
+            continue
+        personal[sid] = row
+    return personal
+
+
+def _usage(conn, usage_cols: set[str]) -> dict[str, list[tuple[str, str, float]]]:
+    if not {"session_id", "model"} <= usage_cols:
+        return {}
+    tokens = board._token_sql(usage_cols)
+    provider = "billing_provider" if "billing_provider" in usage_cols else "''"
+    found: dict[str, list[tuple[str, str, float]]] = defaultdict(list)
+    for row in conn.execute(
+        f"SELECT session_id, model, {provider} AS provider, ({tokens}) AS tokens FROM session_model_usage"
+    ):
+        if row["model"]:
+            found[row["session_id"]].append((row["model"], row["provider"] or "", float(row["tokens"] or 0)))
+    return found
+
+
+def _read_store(tally: _Tally, path: Path, prefix: str) -> None:
+    conn = board._connect(path)
+    with closing(conn):
+        session_cols = board._columns(conn, "sessions")
+        message_cols = board._columns(conn, "messages")
+        if not {"id", "source"} <= session_cols or not {"session_id", "timestamp"} <= message_cols:
+            return
+        usage_cols = board._columns(conn, "session_model_usage") if board._table(conn, "session_model_usage") else set()
+        personal = _personal_sessions(conn, session_cols)
+        usage = _usage(conn, usage_cols)
+        start, end = _year_bounds(tally.year)
+        prev_start, _prev_end = _year_bounds(tally.year - 1)
+        summary_filter = "AND COALESCE(_compressed_summary, 0) = 0" if "_compressed_summary" in message_cols else ""
+        totals = Counter()
+        for row in conn.execute("SELECT session_id, COUNT(*) AS n FROM messages GROUP BY session_id"):
+            totals[row["session_id"]] = row["n"]
+        for row in conn.execute(
+            f"SELECT session_id FROM messages WHERE {_range_sql('timestamp')} {summary_filter}",
+            _range_params(prev_start, start),
+        ):
+            if row["session_id"] in personal:
+                tally.previous_messages += 1
+        role = "role" if "role" in message_cols else "NULL"
+        content = "CASE WHEN role = 'user' THEN content END" if {"role", "content"} <= message_cols else "NULL"
+        calls = "CASE WHEN role = 'assistant' THEN tool_calls END" if {"role", "tool_calls"} <= message_cols else "NULL"
+        tool_name = "tool_name" if "tool_name" in message_cols else "NULL"
+        cursor = conn.execute(
+            f"""SELECT session_id, {role} AS role, timestamp, {content} AS content,
+                       {calls} AS tool_calls, {tool_name} AS tool_name
+                FROM messages
+                WHERE {_range_sql('timestamp')} {summary_filter}
+                ORDER BY session_id, timestamp""",
+            _range_params(start, end),
+        )
+        in_year: Counter[str] = Counter()
+        tool_rows: Counter[str] = Counter()
+        assistant_calls = 0
+        current: Optional[str] = None
+        cluster_start = cluster_end = None
+        for row in cursor:
+            sid = row["session_id"]
+            info = personal.get(sid)
+            if info is None:
+                continue
+            ts = _seconds(row["timestamp"])
+            if ts is None or ts < start or ts >= end:
+                continue
+            if sid != current:
+                _close_cluster(tally, current, cluster_start, cluster_end, personal, prefix)
+                current, cluster_start, cluster_end = sid, ts, ts
+            elif ts - cluster_end > STRETCH_GAP_SECONDS:
+                _close_cluster(tally, current, cluster_start, cluster_end, personal, prefix)
+                cluster_start = cluster_end = ts
+            else:
+                cluster_end = ts
+            moment = datetime.fromtimestamp(ts)
+            day_iso = moment.date().isoformat()
+            tally.messages += 1
+            in_year[sid] += 1
+            tally.daily[(moment.date() - tally.start).days] += 1
+            tally.hourly[moment.hour] += 1
+            tally.weekday[moment.weekday()] += 1
+            tally.monthly[moment.month - 1] += 1
+            tally.store_days.add(day_iso)
+            if (info["source"] or "") not in board.STREAK_EXCLUDED_SOURCES:
+                tally.streak_days.add(day_iso)
+            title = info["title"] or ""
+            if tally.first is None or ts < tally.first[0]:
+                tally.first = (ts, title)
+            if tally.last is None or ts > tally.last[0]:
+                tally.last = (ts, title)
+            kind = row["role"]
+            if kind == "user":
+                tally.user_messages += 1
+                _read_user_text(tally, row["content"], day_iso)
+            elif kind == "assistant":
+                tally.assistant_messages += 1
+                for name, arguments in _tool_calls(row["tool_calls"]):
+                    assistant_calls += 1
+                    tally.tools[name] += 1
+                    if name in SHELL_TOOLS:
+                        _read_command(tally, _command_text(arguments))
+            elif kind == "tool" and row["tool_name"]:
+                tool_rows[row["tool_name"]] += 1
+        _close_cluster(tally, current, cluster_start, cluster_end, personal, prefix)
+        if not assistant_calls:
+            tally.tools.update(tool_rows)
+        for sid, count in in_year.items():
+            info = personal[sid]
+            key = f"{prefix}{sid}"
+            tally.sessions.add(key)
+            tally.session_messages[key] = count
+            fraction = count / max(totals[sid], count, 1)
+            session_tokens = float(info["tokens"] or 0)
+            tally.tokens += session_tokens * fraction
+            parts = usage.get(sid)
+            if parts:
+                for model, provider, tokens in parts:
+                    tally.models[(model, provider)] += tokens * fraction
+            elif info["model"]:
+                tally.models[(info["model"], info["billing_provider"] or "")] += session_tokens * fraction
+            source = info["source"] or "unknown"
+            tally.platforms[source] += 1
+            if source == "subagent":
+                tally.subagent_sessions += 1
+            project = _project_name(info["git_repo_root"])
+            if project:
+                tally.projects[project]["sessions"] += 1
+                tally.projects[project]["messages"] += count
+            if isinstance(info["rewind_count"], int):
+                tally.rewinds += info["rewind_count"]
+            if tally.busiest is None or count > tally.busiest["messages"]:
+                tally.busiest = {"messages": count, "title": info["title"] or "", "session_id": key}
+
+
+def _close_cluster(tally: _Tally, sid, begin, finish, personal, prefix: str) -> None:
+    if sid is None or begin is None or finish is None:
+        return
+    seconds = finish - begin
+    if tally.stretch is None or seconds > tally.stretch["seconds"]:
+        tally.stretch = {
+            "seconds": int(seconds),
+            "label": _duration_label(seconds),
+            "date": datetime.fromtimestamp(begin).date().isoformat(),
+            "title": personal[sid]["title"] or "",
+            "session_id": f"{prefix}{sid}",
+        }
+
+
+def _read_user_text(tally: _Tally, text: Any, day_iso: str) -> None:
+    if not isinstance(text, str) or not text.strip():
+        return
+    words = len(text.split())
+    tally.words += min(words, WORD_CAP_PER_MESSAGE)
+    tally.longest_message = max(tally.longest_message, words)
+    if "?" in text:
+        tally.questions += 1
+    if _is_mad(text):
+        tally.mood["mad"] += 1
+        tally.mad_days[day_iso] += 1
+        mad_phrase = _phrase(_MAD.search(text))
+        if mad_phrase:
+            tally.phrases["mad"][mad_phrase] += 1
+    thanks_phrase = _phrase(_THANKS.search(text))
+    if thanks_phrase:
+        tally.phrases["thanks"][thanks_phrase] += 1
+    for key, pattern in (
+        ("thanks", _THANKS), ("please", _PLEASE), ("love", _LOVE), ("sorry", _SORRY),
+        ("hermes", _HERMES), ("keep_going", _KEEP_GOING),
+    ):
+        if pattern.search(text):
+            tally.mood[key] += 1
+    tally.emoji.update(_EMOJI.findall(text))
+
+
+def _read_command(tally: _Tally, command: str) -> None:
+    if not command:
+        return
+    tally.commands += 1
+    for key, pattern in _PATTERNS.items():
+        hits = len(pattern.findall(command))
+        if hits:
+            tally.shipping[key] += hits
+
+
