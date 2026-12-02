@@ -1105,6 +1105,30 @@ function u(n) {
   return `calc(var(--u) * ${n})`
 }
 
+const DISPLAY_WIDTHS = [[' ,.:;!\'·|', 0.26], ['-()[]IJ', 0.35], ['17EFLTZ+/×', 0.5], ['MW', 0.72], ['%@—', 1.06]]
+
+function displayEm(text) {
+  let em = 0
+  for (const ch of String(text).toUpperCase()) {
+    const hit = DISPLAY_WIDTHS.find(([chars]) => chars.includes(ch))
+    em += (hit ? hit[1] : 0.62) + 0.01
+  }
+  return Math.max(em, 0.62)
+}
+
+function fitSize(text, size, room = 100) {
+  return `min(${u(size)}, ${(room / (displayEm(text) * 1.04)).toFixed(3)}cqi)`
+}
+
+function breakable(text) {
+  return String(text).replace(/([-_/.])/g, '$1\u200b')
+}
+
+function fitOrWrap(text, size, floor, width) {
+  if (width / (displayEm(text) * 1.04) >= floor) return { text, style: { fontSize: fitSize(text, size), whiteSpace: 'nowrap' } }
+  return { text: breakable(text), style: { fontSize: u(floor), overflowWrap: 'anywhere' } }
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
