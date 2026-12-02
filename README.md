@@ -2,7 +2,7 @@
 
 A local usage page for Hermes Desktop and Hermes Web. It shows a year heatmap, streaks, model mix, and where you used Hermes.
 
-![Cadence sample preview](assets/cadence-preview.png)
+![Cadence in the new Hermes Desktop design: token totals, streaks, a year heatmap, models and where you used Hermes](assets/cadence-preview.png)
 
 The picture uses sample numbers, not a real account.
 
