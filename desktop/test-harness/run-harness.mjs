@@ -411,5 +411,62 @@ assert(Buffer.from(DISPLAY_WOFF2, 'base64').subarray(0, 4).toString('latin1') ==
 assert(buildSlides(wrappedFixture).some(([key]) => key === 'pantheon'), 'pantheon shows with several agents')
 assert(!buildSlides({ ...wrappedFixture, agents: wrappedFixture.agents.slice(0, 1) }).some(([key]) => key === 'pantheon'), 'pantheon hides with one agent')
 
+// --- Test 12: the video plan lands on the beat and fits a post ---
+for (const key of archetypeKeys) {
+  const data = { ...wrappedFixture, archetype: { ...wrappedFixture.archetype, key } }
+  const plan = videoPlan(data)
+  assert(JSON.stringify(plan) === JSON.stringify(videoPlan(data)), `${key} plan is deterministic`)
+  assert(plan.scenes[0].key === 'intro' && plan.scenes.at(-1).key === 'outro', `${key} opens and closes`)
+  assert(plan.duration >= 25 && plan.duration <= 60, `${key} runs ${plan.duration.toFixed(1)}s`)
+  plan.scenes.forEach((scene, index) => {
+    const beats = scene.start / plan.beat
+    assert(Math.abs(beats - Math.round(beats)) < 1e-6, `${key} ${scene.key} starts on a beat`)
+    if (index) assert(Math.abs(scene.start - (plan.scenes[index - 1].start + plan.scenes[index - 1].length)) < 1e-9, `${key} ${scene.key} follows on`)
+    assert(index === 0 ? scene.transition === 'none' : scene.transition !== 'none', `${key} ${scene.key} transition`)
+  })
+}
+const calm = videoPlan({ ...wrappedFixture, mood: { ...wrappedFixture.mood, mad: 0, thanks: 0 }, agents: [], shipping: { ...wrappedFixture.shipping, pushes: 0, commits: 0 } })
+assert(!calm.scenes.some(scene => ['mood', 'pantheon', 'shipping'].includes(scene.key)), 'scenes without data are skipped')
+const { moodLead } = harness
+assert(moodLead({ mad: 4, thanks: 300 }).tone === 'kind', 'gratitude leads when thanks outnumber anger')
+assert(moodLead({ mad: 2, thanks: 0 }).tone === 'mad' && moodLead({ mad: 2, thanks: 1 }).tone === 'kind', 'a couple of slips never headline')
+assert(moodLead({ mad: 40, thanks: 12 }).tone === 'mad', 'anger leads only when it outnumbers thanks')
+assert(moodLead({ mad: 0, thanks: 9 }).note === 'and never once lost your cool', 'a calm year says so')
+for (const mood of [{ mad: 312, thanks: 1451 }, { mad: 40, thanks: 12 }, { mad: 0, thanks: 9 }, { mad: 7, thanks: 0 }]) {
+  const lead = moodLead(mood)
+  const other = lead.tone === 'kind' ? mood.mad : mood.thanks
+  assert(lead.value === (lead.tone === 'kind' ? mood.thanks : mood.mad) && (other ? lead.note.includes(String(other)) : /never once/.test(lead.note)), 'every year shows both how often you thanked Hermes and how often you got mad')
+}
+for (const size of Object.keys(CARD_SIZES)) {
+  const box = videoSize(size)
+  assert(box.w % 2 === 0 && box.h % 2 === 0 && Math.min(box.w, box.h) <= 1080, `${size} video size is encodable`)
+  assert(Math.abs(box.w / box.h - CARD_SIZES[size].w / CARD_SIZES[size].h) < 0.01, `${size} video keeps the card shape`)
+}
+
+// --- Test 13: the recorder prefers MP4 and falls back to WebM ---
+const recorder = supported => ({ isTypeSupported: type => supported.includes(type) })
+const best = pickVideoType(recorder(['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/webm']))
+assert(best.ext === 'mp4' && best.postable, 'H.264 MP4 first')
+const vp9mp4 = pickVideoType(recorder(['video/mp4', 'video/webm;codecs=vp9,opus']))
+assert(vp9mp4.ext === 'webm' && !vp9mp4.postable, 'an MP4 of unknown codecs loses to WebM')
+assert(pickVideoType(recorder(['video/mp4'])).ext === 'mp4' && !pickVideoType(recorder(['video/mp4'])).postable, 'plain MP4 is a last resort and not marked postable')
+assert(pickVideoType(recorder([])) === null, 'no type means no video')
+assert(pickVideoType(null) === null, 'no recorder means no video')
+
+// --- Test 14: every video frame paints and keeps private text off ---
+for (const key of ['storm', 'night', 'conductor']) {
+  const data = { ...wrappedFixture, archetype: { ...wrappedFixture.archetype, key } }
+  const plan = videoPlan(data)
+  const drawn = []
+  const ctx = recordingContext(drawn)
+  ctx.canvas = {}
+  const run = { plan, data, c: palette('wing'), W: 1080, H: 1920, backdrop: {}, card: {} }
+  for (let t = 0; t <= plan.duration; t += plan.beat / 3) paintVideoFrame(ctx, run, t)
+  assert(drawn.some(text => text === String(data.year)), `${key} video shows the year`)
+  assert(drawn.some(text => text === data.archetype.name.toUpperCase() || text.startsWith(data.archetype.name.toUpperCase().slice(0, 4))), `${key} video names the archetype`)
+  const painted = drawn.filter(text => !text.includes('CADENCE FOR HERMES AGENT'))
+  for (const title of titles) assert(!painted.some(text => text.toLowerCase().includes(title.toLowerCase())), `video must not draw "${title}"`)
+}
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
