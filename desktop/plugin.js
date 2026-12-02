@@ -577,6 +577,64 @@ function weekLine(weeks) {
   return `${part('This week', weeks.this)} ${part('Last week', weeks.last)}`
 }
 
+const BANNER_KEY = 'hermes.cadence.wrapped.banner'
+
+function wrappedSeason(now = new Date()) {
+  return now.getMonth() === 11 || now.getMonth() === 0
+}
+
+function WrappedBanner({ now }) {
+  const today = now || new Date()
+  const year = defaultYear(today)
+  const [hidden, setHidden] = useState(() => readKey(BANNER_KEY, '') === String(year))
+  if (hidden || !wrappedSeason(today)) return null
+  return jsxs('div', {
+    className: 'rounded-xl',
+    style: {
+      display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '12px 14px 12px 16px',
+      border: '1px solid color-mix(in srgb, var(--ui-accent) 38%, transparent)',
+      background: 'linear-gradient(100deg, color-mix(in srgb, var(--ui-accent) 16%, transparent), transparent 72%)'
+    },
+    children: [
+      jsx('span', {
+        'aria-hidden': 'true',
+        style: { width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', flex: '0 0 auto', color: 'var(--ui-accent)', background: 'color-mix(in srgb, var(--ui-accent) 18%, transparent)' },
+        children: jsx('svg', { viewBox: '0 0 16 16', width: 15, height: 15, children: jsx('path', { d: 'M8 1.5 9.6 6.4 14.5 8 9.6 9.6 8 14.5 6.4 9.6 1.5 8 6.4 6.4Z', fill: 'currentColor' }) })
+      }),
+      jsxs('div', {
+        className: 'min-w-0',
+        style: { flex: '1 1 220px' },
+        children: [
+          jsx('div', { className: 'text-[0.82rem] font-medium text-foreground', children: `Your ${year} with Hermes is ready` }),
+          jsx('div', { className: 'text-[0.72rem] text-(--ui-text-tertiary)', children: 'Hermes Wrapped turns your year into a story you can share.' })
+        ]
+      }),
+      jsxs('div', {
+        className: 'flex items-center',
+        style: { gap: 6 },
+        children: [
+          jsx('button', {
+            type: 'button',
+            className: 'text-[0.72rem] font-medium',
+            style: { padding: '6px 12px', borderRadius: 8, background: 'var(--ui-accent)', color: '#fff' },
+            onClick: () => host.navigate(WRAPPED_ROUTE),
+            children: 'Open Hermes Wrapped'
+          }),
+          jsx('button', {
+            type: 'button',
+            'aria-label': 'Hide this until next year',
+            title: 'Hide this until next year',
+            className: 'text-(--ui-text-tertiary) hover:text-foreground',
+            style: { width: 28, height: 28, borderRadius: 6, display: 'grid', placeItems: 'center' },
+            onClick: () => { saveView(BANNER_KEY, String(year)); setHidden(true) },
+            children: jsx('svg', { viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': 'true', children: jsx('path', { d: 'M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }) })
+          })
+        ]
+      })
+    ]
+  })
+}
+
 function ActivityPage() {
   const [range, setRange] = useState('all')
   const [mode, setMode] = useState('daily')
