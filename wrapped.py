@@ -86,6 +86,32 @@ _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿\U0001F1E6-\U0001F1FF]")
 _CAPS_WORD = re.compile(r"\b[A-Z]{3,}\b")
 _LETTERS = re.compile(r"[A-Za-z]")
 
+ARCHETYPES = {
+    "night": ("The Night Courier", "Most of your best work happened while the world slept.", "teal"),
+    "dawn": ("The Dawn Runner", "You and Hermes were up before the sun, every time.", "ember"),
+    "shipper": ("The Deliverer", "Messenger of the gods, and of your main branch.", "neon"),
+    "conductor": ("The Conductor", "You ran a whole pantheon of agents in parallel.", "blue"),
+    "polyglot": ("The Interpreter", "You spoke to more minds than most people know exist.", "rose"),
+    "marathoner": ("The Marathoner", "Day after day after day. Hermes could set a clock by you.", "verdant"),
+    "inventor": ("The Inventor", "Every tool on the belt, used and then some.", "neon"),
+    "diplomat": ("The Herald", "The politest operator on Olympus. Hermes noticed.", "nous"),
+    "storm": ("The Storm", "You raised your voice. Hermes kept shipping anyway.", "ember"),
+    "seeker": ("The Seeker", "Question after question. Curiosity was your engine.", "blue"),
+    "orator": ("The Orator", "You wrote whole books worth of prompts this year.", "mono"),
+    "teacher": ("The Teacher", "You taught Hermes skills it will keep for good.", "teal"),
+}
+ASCENT_TIERS = (
+    (0, "Mortal"),
+    (10, "Initiate"),
+    (25, "Adept"),
+    (40, "Hero"),
+    (55, "Demigod"),
+    (70, "Olympian"),
+    (85, "Messenger of the Gods"),
+)
+COLORWAYS = ("blue", "teal", "ember", "rose", "neon", "verdant", "marble", "nous", "mono", "wing")
+
+
 _REPEATS = re.compile(r"(\w)\1{2,}")
 _MASKS = (
     (re.compile(r"fuck", re.IGNORECASE), "f**k"),
