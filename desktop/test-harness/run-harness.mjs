@@ -243,5 +243,50 @@ assert(
   localStorage.clear()
 }
 
+const wrappedFixture = JSON.parse(await readFile(join(__dirname, 'fixtures', 'wrapped-2026.json'), 'utf8'))
+const { WrappedPage, buildSlides, paintCard, caption, palette, defaultYear, FIRST_YEAR, otherYearOf, growth, COLORWAYS, CARD_SIZES, WRAPPED_ROUTE } = harness
+const sdkStub = await import(sdkUrl)
+const navigations = []
+window.HTMLCanvasElement.prototype.getContext = () => null
+sdkStub.host.navigate = path => navigations.push(path)
+Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get() { return this.classList && this.classList.contains('hw-root') ? 1280 : 0 }
+})
+Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get() { return this.classList && this.classList.contains('hw-root') ? 900 : 0 }
+})
+
+function emptyWrapped(year) {
+  return { ...wrappedFixture, year, empty: true }
+}
+
+let wrappedMode = 'ok'
+const baseImpl = globalThis.__cadenceActivityImpl
+globalThis.__cadenceActivityImpl = async argv => {
+  if (argv[0] !== 'wrapped') return baseImpl(argv)
+  activityCalls.push([...argv])
+  if (wrappedMode === 'error') throw new Error('session store is locked')
+  const year = Number(argv[argv.indexOf('--year') + 1])
+  if (wrappedMode === 'empty') return emptyWrapped(year)
+  return { ...wrappedFixture, year }
+}
+
+// --- Test 4: Wrapped asks for the default year with the device scope ---
+document.body.innerHTML = '<div id="w"></div>'
+localStorage.clear()
+clearQueryCache()
+activityCalls = []
+wrappedMode = 'ok'
+const w = render(h(WrappedPage), { container: document.getElementById('w') })
+await waitFor(() => {
+  assert(document.querySelector('[data-slide="intro"]'), 'intro slide should render')
+})
+const wrappedCall = activityCalls.find(args => args[0] === 'wrapped')
+assert(wrappedCall && wrappedCall.includes('--year') && wrappedCall.includes(String(defaultYear())), 'wrapped should request the default year')
+assert(!wrappedCall.includes('--scope'), 'wrapped should leave scope to the CLI default when none is stored')
+assert(document.body.textContent.includes(String(defaultYear())), 'intro should show the year')
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
