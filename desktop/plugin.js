@@ -889,29 +889,13 @@ function StatusChip() {
   })
 }
 
-const cadencePlugin = {
-  id: ID,
-  name: 'Cadence',
-  register(ctx) {
-    ctx.register({ id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx(ActivityPage, {}) })
-    ctx.register({
-      id: 'nav',
-      area: SIDEBAR_NAV_AREA,
-      order: 84,
-      data: { path: ROUTE, label: 'Cadence', codicon: 'graph' }
-    })
-    ctx.register({
-      id: 'open',
-      area: PALETTE_AREA,
-      data: {
-        id: 'cadence.open',
-        label: 'Open Cadence',
-        keywords: ['streak', 'heatmap', 'usage', 'models'],
-        run: () => host.navigate(ROUTE)
-      }
-    })
-    ctx.register({ id: 'statusbar', area: STATUSBAR_AREAS.right, order: 120, render: () => jsx(StatusChip, {}) })
-  }
+const WRAPPED_ROUTE = '/hermes-wrapped'
+const WRAPPED_KEYS = {
+  colorway: 'hermes.cadence.wrapped.colorway',
+  handle: 'hermes.cadence.wrapped.handle',
+  agent: 'hermes.cadence.wrapped.agent',
+  layout: 'hermes.cadence.wrapped.layout',
+  size: 'hermes.cadence.wrapped.size'
 }
 const SLIDE_MS = 6500
 const DISPLAY_FAMILY = 'Hermes Wrapped Display'
@@ -4673,10 +4657,95 @@ function WrappedPage() {
   return jsx(WrappedStory, { data, year, setYear, agent, setAgent, reload: () => report.refetch() }, `${year}-${agent}`)
 }
 
+const cadencePlugin = {
+  id: ID,
+  name: 'Cadence',
+  register(ctx) {
+    ctx.register({ id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx(ActivityPage, {}) })
+    ctx.register({
+      id: 'nav',
+      area: SIDEBAR_NAV_AREA,
+      order: 84,
+      data: { path: ROUTE, label: 'Cadence', codicon: 'graph' }
+    })
+    ctx.register({
+      id: 'open',
+      area: PALETTE_AREA,
+      data: {
+        id: 'cadence.open',
+        label: 'Open Cadence',
+        keywords: ['streak', 'heatmap', 'usage', 'models'],
+        run: () => host.navigate(ROUTE)
+      }
+    })
+    ctx.register({ id: 'wrapped', area: ROUTES_AREA, title: 'Hermes Wrapped', data: { path: WRAPPED_ROUTE }, render: () => jsx(WrappedPage, {}) })
+    ctx.register({
+      id: 'wrapped-nav',
+      area: SIDEBAR_NAV_AREA,
+      order: 85,
+      data: { path: WRAPPED_ROUTE, label: 'Hermes Wrapped', codicon: 'sparkle' }
+    })
+    ctx.register({
+      id: 'wrapped-open',
+      area: PALETTE_AREA,
+      data: {
+        id: 'cadence.wrapped',
+        label: 'Open Hermes Wrapped',
+        keywords: ['wrapped', 'year', 'recap', 'review', 'share', 'stats'],
+        run: () => host.navigate(WRAPPED_ROUTE)
+      }
+    })
+    ctx.register({ id: 'statusbar', area: STATUSBAR_AREAS.right, order: 120, render: () => jsx(StatusChip, {}) })
+  }
+}
+
+export default cadencePlugin
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
   process.env.CADENCE_TEST_HARNESS === '1'
 export const __cadenceHarness = _harness
-  ? { ActivityPage, StatusChip, SCOPE_KEY, storedScope, scopeArgs }
+  ? {
+      ActivityPage,
+      StatusChip,
+      SCOPE_KEY,
+      WrappedBanner,
+      DayDetail,
+      BANNER_KEY,
+      weekLine,
+      longDay,
+      wrappedSeason,
+      storedScope,
+      scopeArgs,
+      WrappedPage,
+      WrappedStory,
+      agentArgs,
+      sigilShape,
+      sigilLoops,
+      sigilSpoke,
+      sigilNodeRadius,
+      sigilPetal,
+      moodLead,
+      FIRST_YEAR,
+      otherYearOf,
+      growth,
+      SIGIL,
+      superlatives,
+      buildSlides,
+      paintCard,
+      caption,
+      palette,
+      defaultYear,
+      COLORWAYS,
+      CARD_SIZES,
+      WRAPPED_ROUTE,
+      DISPLAY_WOFF2,
+      VIDEO_MOODS,
+      videoPlan,
+      videoSize,
+      pickVideoType,
+      paintVideoFrame,
+      videoBackdrop
+    }
   : undefined
