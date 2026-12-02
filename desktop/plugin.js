@@ -1934,6 +1934,79 @@ function AgenticSlide({ c, data }) {
   })
 }
 
+function moodLead(mood) {
+  const mad = mood.mad || 0
+  const thanks = mood.thanks || 0
+  if (thanks && !(mad >= 3 && mad >= thanks)) {
+    return { tone: 'kind', label: 'You thanked Hermes', value: thanks, note: mad ? `and lost your cool ${plural(mad, 'time', 'times')}` : 'and never once lost your cool' }
+  }
+  return { tone: 'mad', label: 'You got mad at Hermes', value: mad, note: thanks ? `and thanked it ${plural(thanks, 'time', 'times')}` : 'and never once said thanks' }
+}
+
+function MoodSide({ c, label, value, phrase, empty, tint, ms }) {
+  return jsxs('div', {
+    style: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: u(1.2), padding: u(3), borderRadius: u(3), background: rgba(c.ink, 0.05), boxShadow: `inset 0 0 0 1px ${rgba(tint, 0.35)}` },
+    children: [
+      jsx('div', { className: 'hw-eyebrow hw-fade', style: { color: c.soft, fontSize: u(2.4), ...delay(ms) }, children: label }),
+      jsx(Big, { c, size: 15, ms: ms + 80, room: 36, style: { color: tint }, fit: `${fmt(value)}×`, children: jsxs('span', { children: [jsx(CountUp, { value }), '×'] }) }),
+      jsx('div', {
+        className: 'hw-body hw-fade',
+        style: { fontSize: u(3), color: phrase ? c.ink : c.soft, overflowWrap: 'anywhere', ...delay(ms + 220) },
+        children: phrase ? `“${phrase}”` : empty
+      }),
+      phrase ? jsx('div', { className: 'hw-mono hw-fade', style: { fontSize: u(2.1), color: c.soft, ...delay(ms + 280) }, children: 'your go-to' }) : null
+    ]
+  })
+}
+
+function MoodSlide({ c, data }) {
+  const m = data.mood
+  const user = Math.max(1, data.totals.user_messages)
+  const fury = Math.min(1, (m.mad / user) / 0.08)
+  const lead = moodLead(m)
+  const heat = c.chips[3] === c.ink ? c.accent : c.chips[3]
+  const kind = c.chips[0] === c.ink ? c.accent : c.chips[0]
+  const line = lead.tone === 'kind'
+    ? (m.mad ? 'More thank yous than meltdowns. Hermes noticed.' : 'Not one meltdown all year. Saint-like patience.')
+    : (m.mad_peak_day ? `Peak fury: ${niceDate(m.mad_peak_day)}. It kept working anyway.` : 'It kept working anyway.')
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Feelings' }),
+      jsxs('div', {
+        style: { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: u(4), padding: `${u(3)} 0` },
+        children: [
+          jsx(Line, { c, ms: 120, style: { fontSize: u(4.6) }, children: 'How you talked to Hermes' }),
+          jsxs('div', {
+            style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: u(2.4) },
+            children: [
+              jsx(MoodSide, { c, label: 'Thanked it', value: m.thanks || 0, phrase: m.thanks_phrase, empty: 'Not once. Ouch.', tint: kind, ms: 240 }),
+              jsx(MoodSide, { c, label: 'Got mad at it', value: m.mad || 0, phrase: m.mad_phrase, empty: m.mad ? 'All caps, no words.' : 'Zen all year.', tint: heat, ms: 360 })
+            ]
+          }),
+          jsx(Line, { c, ms: 480, soft: true, children: line }),
+          jsxs('div', {
+            className: 'hw-rise',
+            style: { display: 'flex', flexDirection: 'column', gap: u(1.6), ...delay(560) },
+            children: [
+              jsxs('div', { className: 'hw-mono', style: { display: 'flex', justifyContent: 'space-between', fontSize: u(2.4), color: c.soft }, children: [jsx('span', { children: 'Zen' }), jsx('span', { children: 'Fury meter' }), jsx('span', { children: 'Storm' })] }),
+              jsx(Bar, { c, share: fury || 0.02, tint: heat, ms: 600 })
+            ]
+          })
+        ]
+      }),
+      jsxs('div', {
+        style: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: u(2.4) },
+        children: [
+          jsx(StatTile, { c, label: 'Pleases', value: fmt(m.please), tint: c.chips[1], ms: 680 }),
+          jsx(StatTile, { c, label: 'Compliments', value: fmt(m.love), tint: c.chips[2], ms: 760 }),
+          jsx(StatTile, { c, label: m.top_emoji ? 'Top emoji' : 'Apologies', value: m.top_emoji || fmt(m.sorry), ms: 840 })
+        ]
+      })
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
