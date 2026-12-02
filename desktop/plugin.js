@@ -2736,6 +2736,32 @@ function paintFooter(ctx, c, data, W, H, s, m) {
   return H - m - s * 0.9
 }
 
+function paintBento(ctx, c, data, W, H, handle) {
+  const s = Math.min(W, H) / 22
+  const m = s * 1.4
+  const top = paintHeader(ctx, c, data, W, H, s, handle, m)
+  const bottom = paintFooter(ctx, c, data, W, H, s, m)
+  const spec = BENTO[shapeOf(W, H)]
+  const gap = s * 0.45
+  const cellW = (W - m * 2 - gap * (spec.cols - 1)) / spec.cols
+  const cellH = (bottom - top - gap * (spec.rows - 1)) / spec.rows
+  const tiles = cardTiles(data, c)
+  for (const [key, col, row, cs, rs] of spec.tiles) {
+    const r = { x: m + col * (cellW + gap), y: top + row * (cellH + gap), w: cellW * cs + gap * (cs - 1), h: cellH * rs + gap * (rs - 1) }
+    ctx.fillStyle = rgba(c.ink, c.light ? 0.055 : 0.06)
+    roundedRect(ctx, r.x, r.y, r.w, r.h, s * 0.55)
+    ctx.fill()
+    ctx.strokeStyle = rgba(c.ink, 0.14)
+    ctx.lineWidth = Math.max(1, s * 0.04)
+    ctx.stroke()
+    ctx.save()
+    roundedRect(ctx, r.x, r.y, r.w, r.h, s * 0.55)
+    ctx.clip()
+    tiles[key](ctx, r, Math.min(s, Math.max(s * 0.6, Math.min(r.w, r.h) / 4)))
+    ctx.restore()
+  }
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
