@@ -468,5 +468,28 @@ for (const key of ['storm', 'night', 'conductor']) {
   for (const title of titles) assert(!painted.some(text => text.toLowerCase().includes(title.toLowerCase())), `video must not draw "${title}"`)
 }
 
+// --- Test 15: the plugin keeps to the catalog's rules ---
+const source = await readFile(pluginPath, 'utf8')
+assert(!/\b20(1\d|2[0-5])\b/.test(source), 'plugin.js must not name a year before Hermes Agent launched')
+assert(!/\bopacity: [\d.]+,[^}\n]*className: '[^']*hw-(?:fade|rise|pop|pulse|cell|bloom|twinkle)|className: '[^']*hw-(?:fade|rise|pop|pulse|cell|bloom|twinkle)[^']*',[^}\n]*\bopacity: [\d.]+/.test(source), 'An element that animates opacity must set its resting see-through level with fillOpacity or strokeOpacity, because the animation ends at full opacity')
+assert(source.includes("key === 'share' ? key : `${key}-${colorway}`"), 'The share screen must stay mounted when the colorway changes, so its scroll and settings are kept')
+assert(!/power\s*level/i.test(source), 'Wrapped keeps its own wording: the tier climb is called Your ascent, never power level')
+assert(/function MoodSide[\s\S]{0,600}?jsx\(Big, \{[^}]*room: \d+/.test(source), 'the Feelings counts fit their half-width card, so the × never runs past the edge')
+assert(/outro\(ctx, c, data, W, H, s, p, pulse, card\) \{[\s\S]{0,240}const room = H - barH/.test(source), 'the video end card shrinks above the GET YOURS bar, so the CADENCE footer is never covered')
+assert(!/colour/i.test(source), 'Wrapped uses American spelling: color, never colour')
+assert(!/outline-offset:\s*[1-9]|outlineOffset: ?[1-9]/.test(source), 'focus and selection rings draw inside their box, so no scrolling panel or edge can clip them')
+assert(!/'aria-label': '(Next|Previous) slide',\s*style: \{ position: 'absolute', (left|right): u\(/.test(source) && source.includes('function SideArrow'), 'slide arrows sit beside the story, never on top of it; phones tap instead')
+assert(!/outlineOffset: [1-9]|\.hw-swatch[^{]*\{[^}]*(translate|outline-offset:[1-9])/.test(source), 'swatch rings stay inside the button, so the scrolling studio never clips them')
+for (const sticky of source.match(/position: 'sticky'[^\n]*/g) || []) assert(!/background: [^,]*transparent|rgba\([^)]*0\.\d+\)\} ?\d+px\)/.test(sticky) && /background: /.test(sticky), 'a pinned bar ends on a solid fill, so what scrolls under it never shows through')
+assert(/Save video' \}|children: 'Save video'/.test(source) && /background: c\.deep, flex: 1[^\n]*Save video/.test(source), 'the outlined Save video button has its own solid fill over scrolled content')
+assert(!/className: '[^']*\bflex-col\b[^']*\boverflow-y-auto\b[^']*'|className: '[^']*\boverflow-y-auto\b[^']*\bflex-col\b[^']*'/.test(source), 'a scrolling page keeps its flex column inside the scroller, so cards never shrink to nothing when the page runs long')
+for (const banned of ['querySelector', 'getElementById', 'MutationObserver', 'eval(', 'new Function', 'import(', 'innerHTML', '.prototype.']) {
+  assert(!source.includes(banned), `plugin.js must not use ${banned}`)
+}
+assert(!/[\u200b-\u200f\u2028\u2029\ufeff]/.test(source), 'plugin.js must not hide invisible characters; write them as escapes')
+for (const line of source.split('\n').filter(line => line.startsWith('import '))) {
+  assert(/from '(@hermes\/plugin-sdk|react|react\/jsx-runtime)'$/.test(line), `unexpected import: ${line}`)
+}
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
