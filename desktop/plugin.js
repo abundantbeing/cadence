@@ -1820,6 +1820,120 @@ function StreakSlide({ c, data }) {
   })
 }
 
+function ModelsSlide({ c, data }) {
+  const top = data.models.top
+  const lead = top[0]
+  const mind = fitOrWrap(lead ? lead.model : '—', 14, 7, 86)
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Minds' }),
+      jsxs(Stage, {
+        children: [
+          jsx(Line, { c, ms: 120, style: { fontSize: u(4.6) }, children: `You talked to ${plural(data.models.distinct, 'model')}. Your favourite:` }),
+          jsx(Big, { c, size: 14, ms: 240, style: { marginTop: u(3), color: c.accent, ...mind.style }, children: mind.text }),
+          lead ? jsx(Line, { c, ms: 360, soft: true, children: `${Math.round(lead.share * 100)}% of your tokens${lead.provider ? ` via ${lead.provider}` : ''}.` }) : null,
+        ]
+      }),
+      jsx('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: u(3.2) },
+        children: top.map((row, i) => jsxs('div', {
+          className: 'hw-rise',
+          style: { display: 'flex', flexDirection: 'column', gap: u(1.2), ...delay(450 + i * 110) },
+          children: [
+            jsxs('div', {
+              style: { display: 'flex', justifyContent: 'space-between', gap: u(2) },
+              children: [
+                jsx('span', { className: 'hw-mono', style: { color: c.ink, fontSize: u(2.8), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: row.model }),
+                jsx('span', { className: 'hw-mono', style: { color: c.soft, fontSize: u(2.8) }, children: `${Math.round(row.share * 100)}%` })
+              ]
+            }),
+            jsx(Bar, { c, share: row.share / (lead.share || 1), tint: c.chips[i % c.chips.length], ms: 500 + i * 110 })
+          ]
+        }, row.model + row.provider))
+      })
+    ]
+  })
+}
+
+function ToolsSlide({ c, data }) {
+  const top = data.tools.top
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Tools of the trade' }),
+      jsxs(Stage, {
+        children: [
+          jsx(Line, { c, ms: 120, style: { fontSize: u(4.6) }, children: 'Hermes reached for its tools' }),
+          jsx(Big, { c, size: 24, ms: 240, style: { marginTop: u(2), color: c.accent }, fit: fmt(data.tools.calls), children: jsx(CountUp, { value: data.tools.calls }) }),
+          jsx(Line, { c, ms: 360, style: { fontSize: u(4.6) }, children: 'times on your behalf.' }),
+        ]
+      }),
+      jsx('div', {
+        style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4) },
+        children: top.slice(0, 6).map((row, i) => jsx(StatTile, {
+          c,
+          label: row.name.replace(/_/g, ' '),
+          value: compact(row.calls),
+          tint: c.chips[i % c.chips.length],
+          ms: 450 + i * 90
+        }, row.name))
+      }),
+      data.tools.distinct > 6 ? jsx(Line, { c, ms: 1000, soft: true, style: { marginTop: u(2) }, children: `Plus ${plural(data.tools.distinct - 6, 'other tool')}.` }) : null
+    ]
+  })
+}
+
+function ShippingSlide({ c, data }) {
+  const s = data.shipping
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Rays, { c, x: 50, y: -10, opacity: 0.18 }),
+      jsx(Eyebrow, { c, children: 'Ship it' }),
+      jsx(Big, { c, size: 33, ms: 120, style: { marginTop: u(8), color: c.accent }, fit: fmt(s.pushes), children: jsx(CountUp, { value: s.pushes }) }),
+      jsx(Line, { c, ms: 260, style: { fontSize: u(5) }, children: s.pushes === 1 ? 'push to git. Just the one.' : 'pushes to git. Main never stood a chance.' }),
+      jsxs('div', {
+        style: { marginTop: 'auto', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4) },
+        children: [
+          jsx(StatTile, { c, label: 'Commits', value: fmt(s.commits), tint: c.chips[1], ms: 400 }),
+          jsx(StatTile, { c, label: 'PRs opened', value: fmt(s.prs), tint: c.chips[2], ms: 480 }),
+          jsx(StatTile, { c, label: 'Test runs', value: fmt(s.tests), tint: c.chips[3], ms: 560 }),
+          jsx(StatTile, { c, label: 'Installs', value: fmt(s.installs), tint: c.chips[4], ms: 640 }),
+          jsx(StatTile, { c, label: 'rm -rf survived', value: fmt(s.rm_rf), ms: 720 }),
+          jsx(StatTile, { c, label: 'Commands', value: compact(s.commands), sub: s.sudo ? `${fmt(s.sudo)} with sudo` : undefined, ms: 800 })
+        ]
+      })
+    ]
+  })
+}
+
+function AgenticSlide({ c, data }) {
+  const a = data.agentic
+  const tiles = [
+    ['Agents delegated', a.delegations],
+    ['Skills written', a.skills_written],
+    ['Skills used', a.skills_used],
+    ['Memories saved', a.memories],
+    ['Web searches', a.searches],
+    ['Browser actions', a.browser],
+    ['Images made', a.images],
+    ['Code runs', a.code_runs]
+  ].filter(([, value]) => value > 0).slice(0, 6)
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'The agent grew' }),
+      jsx(Big, { c, size: 12.5, ms: 120, style: { marginTop: u(8) }, children: 'The agent that grows with you' }),
+      jsx(Line, { c, ms: 300, soft: true, style: { marginTop: u(3) }, children: 'Hermes learned, remembered and sent out help on its own.' }),
+      jsx('div', {
+        style: { marginTop: 'auto', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4) },
+        children: tiles.map(([label, value], i) => jsx(StatTile, { c, label, value: compact(value), tint: c.chips[i % c.chips.length], ms: 420 + i * 90 }, label))
+      })
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
