@@ -461,3 +461,139 @@ def _read_command(tally: _Tally, command: str) -> None:
             tally.shipping[key] += hits
 
 
+def _longest_run(days: Iterable[str]) -> dict[str, Any]:
+    best = {"days": 0, "start": None, "end": None}
+    run_start = previous = None
+    length = 0
+    for raw in sorted(days):
+        current = date.fromisoformat(raw)
+        if previous is not None and current == previous + timedelta(days=1):
+            length += 1
+        else:
+            run_start, length = current, 1
+        if length > best["days"]:
+            best = {"days": length, "start": run_start.isoformat(), "end": current.isoformat()}
+        previous = current
+    return best
+
+
+def _chronotype(hourly: list[int]) -> dict[str, Any]:
+    total = sum(hourly) or 1
+    buckets = {
+        "night": sum(hourly[0:5]),
+        "dawn": sum(hourly[5:9]),
+        "day": sum(hourly[9:17]),
+        "evening": sum(hourly[17:24]),
+    }
+    labels = {"night": "Night owl", "dawn": "Early bird", "day": "Daylight operator", "evening": "Evening shift"}
+    if buckets["night"] / total >= 0.18:
+        key = "night"
+    elif buckets["dawn"] / total >= 0.18:
+        key = "dawn"
+    else:
+        key = max(("day", "evening"), key=lambda name: buckets[name])
+    return {"key": key, "label": labels[key], "share": round(buckets[key] / total, 3)}
+
+
+def _scaled(value: float, cap: float) -> float:
+    if value <= 0:
+        return 0.0
+    return min(1.0, math.sqrt(value / cap))
+
+
+def _ascent(tally: _Tally, longest: int) -> dict[str, Any]:
+    parts = (
+        _scaled(tally.messages, 20_000),
+        _scaled(len(tally.streak_days), 300),
+        _scaled(sum(tally.tools.values()), 20_000),
+        _scaled(tally.tokens, 2_000_000_000),
+        _scaled(longest, 120),
+    )
+    score = round(100 * sum(parts) / len(parts))
+    index = 0
+    for position, (floor, _name) in enumerate(ASCENT_TIERS):
+        if score >= floor:
+            index = position
+    following = ASCENT_TIERS[index + 1] if index + 1 < len(ASCENT_TIERS) else None
+    return {
+        "score": score,
+        "tier": ASCENT_TIERS[index][1],
+        "tier_index": index,
+        "tiers": [name for _floor, name in ASCENT_TIERS],
+        "next_tier": following[1] if following else None,
+        "next_at": following[0] if following else None,
+    }
+
+
+def _archetype(tally: _Tally, longest: int, chronotype: dict[str, Any]) -> dict[str, Any]:
+    user = max(tally.user_messages, 1)
+    hourly_total = max(sum(tally.hourly), 1)
+    agentic = tally.tools.get("delegate_task", 0) + tally.subagent_sessions
+    signals = {
+        "night": (sum(tally.hourly[0:5]) / hourly_total) / 0.25,
+        "dawn": (sum(tally.hourly[5:9]) / hourly_total) / 0.25,
+        "shipper": (tally.shipping["pushes"] + tally.shipping["prs"] * 2) / 120,
+        "conductor": (agentic / user) / 0.05,
+        "polyglot": len({model for model, _provider in tally.models}) / 9,
+        "marathoner": longest / 75,
+        "inventor": (len(tally.tools) / 16) * min(1.0, sum(tally.tools.values()) / 3_000),
+        "diplomat": ((tally.mood["thanks"] + tally.mood["please"]) / user) / 0.35,
+        "storm": (tally.mood["mad"] / user) / 0.06,
+        "seeker": (tally.questions / user) / 0.6,
+        "orator": tally.words / 120_000,
+        "teacher": (tally.tools.get("skill_manage", 0) / user) / 0.008,
+    }
+    if chronotype["key"] != "night":
+        signals["night"] *= 0.5
+    key = max(signals, key=lambda name: (signals[name], name))
+    if signals[key] <= 0:
+        key = "seeker"
+    name, tagline, colorway = ARCHETYPES[key]
+    ranked = sorted(signals.items(), key=lambda item: -item[1])
+    return {
+        "key": key,
+        "name": name,
+        "tagline": tagline,
+        "colorway": colorway,
+        "runners_up": [ARCHETYPES[other][0] for other, value in ranked[1:3] if value > 0],
+    }
+
+
+def _peak(values: list[int]) -> Optional[int]:
+    if not any(values):
+        return None
+    return max(range(len(values)), key=lambda index: (values[index], -index))
+
+
+def _snapshot(tally: _Tally) -> dict[str, Any]:
+    return {
+        "messages": tally.messages,
+        "sessions": len(tally.sessions) + tally.extra_sessions,
+        "tokens": tally.tokens,
+        "tool_calls": sum(tally.tools.values()),
+        "pushes": tally.shipping["pushes"],
+        "commits": tally.shipping["commits"],
+        "mad": tally.mood["mad"],
+        "models": Counter(tally.models),
+    }
+
+
+def _agent_entry(tally: _Tally, name: str, before: dict[str, Any]) -> dict[str, Any]:
+    after = _snapshot(tally)
+    models = after["models"]
+    models.subtract(before["models"])
+    top = max(((tokens, model) for (model, _provider), tokens in models.items() if tokens > 0), default=None)
+    return {
+        "name": name,
+        "messages": after["messages"] - before["messages"],
+        "sessions": after["sessions"] - before["sessions"],
+        "active_days": len(tally.store_days),
+        "tokens": int(after["tokens"] - before["tokens"]),
+        "tool_calls": after["tool_calls"] - before["tool_calls"],
+        "pushes": after["pushes"] - before["pushes"],
+        "commits": after["commits"] - before["commits"],
+        "mad": after["mad"] - before["mad"],
+        "top_model": top[1] if top else None,
+    }
+
+
