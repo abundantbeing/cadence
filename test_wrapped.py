@@ -441,3 +441,103 @@ class WrappedTests(unittest.TestCase):
         self.assertEqual(together["archetype"]["key"], alone["archetype"]["key"])
 
 
+class MachineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.folder = self.root / "machines"
+        self.today = date(2026, 12, 2)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _store(self, name: str, days: list[int], text: str = "ship it") -> Path:
+        store = _Store(self.root / f"{name}.db")
+        for day in days:
+            sid = f"{name}{day}"
+            store.session(sid, tokens=100)
+            store.say(sid, datetime(2026, 3, day, 22), text)
+            store.act(sid, datetime(2026, 3, day, 22, 5), _call("terminal", command="git push origin main"))
+        store.close()
+        return store.path
+
+    def _export(self, name: str, days: list[int], **kwargs) -> dict:
+        stores = [("default", self._store(name, days, **kwargs))]
+        payload = wrapped.export_machine(year=2026, name=name, stores=stores, today=self.today)
+        payload["machine_id"] = f"other-{name}"
+        return payload
+
+    def test_export_carries_totals_and_no_text(self) -> None:
+        payload = self._export("laptop", [1, 2], text="secret plans for launch day")
+        blob = json.dumps(payload)
+        self.assertEqual(payload["kind"], wrapped.MACHINE_KIND)
+        self.assertEqual(payload["counts"]["messages"], 4)
+        self.assertEqual(payload["shipping"]["pushes"], 2)
+        self.assertNotIn("secret", blob)
+        self.assertNotIn("laptop1", blob)
+        self.assertNotIn("title", blob)
+
+    def test_added_machines_fold_into_the_year(self) -> None:
+        local = [("default", self._store("desk", [1, 2]))]
+        alone = recap(year=2026, today=self.today, stores=local, machines=self.folder)
+        wrapped.add_machine(self._export("vps", [3, 4, 5]), folder=self.folder)
+        both = recap(year=2026, today=self.today, stores=local, machines=self.folder)
+        self.assertEqual(both["totals"]["messages"], alone["totals"]["messages"] + 6)
+        self.assertEqual(both["totals"]["sessions"], 5)
+        self.assertEqual(both["streak"]["longest"], 5)
+        self.assertEqual(both["shipping"]["pushes"], 5)
+        self.assertEqual([row["name"] for row in both["machines"]], ["vps"])
+        self.assertIn("default@vps", [agent["name"] for agent in both["agents"]])
+
+    def test_one_agent_view_leaves_machines_out(self) -> None:
+        local = [("default", self._store("desk", [1]))]
+        wrapped.add_machine(self._export("vps", [3]), folder=self.folder)
+        report = recap(year=2026, today=self.today, stores=local, agent="default", machines=self.folder)
+        self.assertEqual(report["totals"]["messages"], 2)
+        self.assertEqual(report["machines"], [])
+
+    def test_other_years_are_ignored_quietly(self) -> None:
+        local = [("default", self._store("desk", [1]))]
+        wrapped.add_machine(self._export("vps", [3]), folder=self.folder)
+        report = recap(year=2027, today=self.today, stores=local, machines=self.folder)
+        self.assertEqual(report["machines"], [])
+        self.assertEqual(report["machines_skipped"], [])
+
+    def test_this_machine_cannot_be_added_twice(self) -> None:
+        payload = self._export("desk", [1])
+        payload["machine_id"] = wrapped.machine_id()
+        with self.assertRaises(activity_board.ActivityError):
+            wrapped.add_machine(payload, folder=self.folder)
+
+    def test_bad_files_are_skipped_with_a_reason(self) -> None:
+        self.folder.mkdir()
+        good = self._export("vps", [3])
+        broken = dict(good, machine="other", hourly=[1] * 23)
+        (self.folder / "broken.json").write_text(json.dumps(broken))
+        (self.folder / "junk.json").write_text("{not json")
+        (self.folder / "huge.json").write_text(" " * (wrapped.MACHINE_FILE_LIMIT + 1))
+        local = [("default", self._store("desk", [1]))]
+        report = recap(year=2026, today=self.today, stores=local, machines=self.folder)
+        self.assertEqual(report["totals"]["messages"], 2)
+        self.assertEqual(sorted(row["file"] for row in report["machines_skipped"]), ["broken.json", "huge.json", "junk.json"])
+
+    def test_negative_or_fake_counts_are_refused(self) -> None:
+        payload = self._export("vps", [3])
+        for field, value in (("tokens", -5), ("tokens", True), ("tokens", "9")):
+            with self.assertRaises(activity_board.ActivityError):
+                wrapped.add_machine(dict(payload, **{field: value}), folder=self.folder)
+        with self.assertRaises(activity_board.ActivityError):
+            wrapped.add_machine(dict(payload, machine="../../etc"), folder=self.folder)
+
+    def test_remove_stops_counting_a_machine(self) -> None:
+        local = [("default", self._store("desk", [1]))]
+        wrapped.add_machine(self._export("vps", [3]), folder=self.folder)
+        wrapped.remove_machine("vps", year=2026, folder=self.folder)
+        report = recap(year=2026, today=self.today, stores=local, machines=self.folder)
+        self.assertEqual(report["machines"], [])
+        with self.assertRaises(activity_board.ActivityError):
+            wrapped.remove_machine("vps", year=2026, folder=self.folder)
+
+
+if __name__ == "__main__":
+    unittest.main()
