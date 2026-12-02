@@ -1480,6 +1480,205 @@ function Dots({ c, count, tint }) {
   })
 }
 
+function seedOf(text) {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+const SIGIL = { hub: 6, tip: 31, ring: 38 }
+const HUB_ORIGIN = { transformBox: 'view-box', transformOrigin: '50px 50px' }
+
+function sigilShape(data) {
+  const calendar = data.calendar || {}
+  const hourly = calendar.hourly || []
+  const weekday = calendar.weekday || []
+  const monthly = calendar.monthly || []
+  const lead = (data.models && data.models.top && data.models.top[0]) || {}
+  const seed = seedOf([
+    data.year, data.totals.messages, data.totals.sessions, data.totals.tokens,
+    data.streak.longest, data.archetype.name, lead.model || '', (data.agents || []).length
+  ].join('|'))
+  const step = (Math.PI * 2) / 24
+  const peakHour = Math.max(1, ...hourly)
+  const peakMonth = Math.max(1, ...monthly)
+  const busiest = weekday.indexOf(Math.max(...weekday, 0))
+  const sides = [3, 4, 6][(seed >>> 9) % 3]
+  const turn = (seed >>> 13) % (12 / sides)
+  return {
+    seed,
+    step,
+    sides,
+    skip: busiest === 0 || busiest === 6 ? 2 : 1,
+    petals: Array.from({ length: 24 }, (_, i) => ({
+      angle: -Math.PI / 2 + i * step,
+      reach: 0.12 + 0.88 * Math.sqrt((hourly[i] || 0) / peakHour)
+    })),
+    nodes: Array.from({ length: 12 }, (_, i) => ({
+      angle: -Math.PI / 2 + i * 2 * step,
+      petal: i * 2,
+      size: Math.sqrt((monthly[i] || 0) / peakMonth)
+    })),
+    corners: Array.from({ length: sides }, (_, i) => -Math.PI / 2 + (turn + (i * 12) / sides) * 2 * step)
+  }
+}
+
+function sigilLoops(shape) {
+  const count = shape.nodes.length
+  const loops = []
+  for (let start = 0; start < shape.skip; start++) {
+    const loop = []
+    for (let at = start; !loop.includes(at); at = (at + shape.skip) % count) loop.push(at)
+    loops.push(loop)
+  }
+  return loops
+}
+
+function sigilPetal(shape, petal) {
+  const half = shape.step / 2
+  const lean = shape.step * 0.42
+  const tip = SIGIL.hub + (SIGIL.tip - SIGIL.hub) * petal.reach
+  const pull = (tip - 0.25 * SIGIL.hub * Math.cos(half)) / (0.75 * Math.cos(lean))
+  return { tip, controls: [[petal.angle - lean, pull], [petal.angle + lean, pull]], end: [petal.angle + half, SIGIL.hub] }
+}
+
+function sigilNodeRadius(node) {
+  return 0.8 + node.size * 1.3
+}
+
+function sigilSpoke(shape, node) {
+  return [sigilPetal(shape, shape.petals[node.petal]).tip + 1.2, SIGIL.ring - sigilNodeRadius(node) - 0.8]
+}
+
+function traceSigil(pen, shape, cx, cy, k) {
+  const at = ([angle, r]) => [cx + Math.cos(angle) * r * k, cy + Math.sin(angle) * r * k]
+  const start = at([shape.petals[0].angle - shape.step / 2, SIGIL.hub])
+  pen.moveTo(start[0], start[1])
+  shape.petals.forEach(petal => {
+    const { controls, end } = sigilPetal(shape, petal)
+    const [a, b, e] = [at(controls[0]), at(controls[1]), at(end)]
+    pen.bezierCurveTo(a[0], a[1], b[0], b[1], e[0], e[1])
+  })
+  pen.closePath()
+}
+
+function sigilPath(shape, cx, cy, k) {
+  const parts = []
+  const n = value => value.toFixed(2)
+  traceSigil({
+    moveTo: (x, y) => parts.push(`M${n(x)} ${n(y)}`),
+    bezierCurveTo: (ax, ay, bx, by, x, y) => parts.push(`C${n(ax)} ${n(ay)} ${n(bx)} ${n(by)} ${n(x)} ${n(y)}`),
+    closePath: () => parts.push('Z')
+  }, shape, cx, cy, k)
+  return parts.join('')
+}
+
+function polar(cx, cy, angle, r) {
+  return [cx + Math.cos(angle) * r, cy + Math.sin(angle) * r]
+}
+
+function Sigil({ c, data, size = '100%', draw = true, ms = 0 }) {
+  const shape = sigilShape(data)
+  const path = sigilPath(shape, 50, 50, 1)
+  const points = list => list.map(point => point.map(v => v.toFixed(2)).join(',')).join(' ')
+  const dots = shape.nodes.map(node => polar(50, 50, node.angle, SIGIL.ring))
+  return jsxs('svg', {
+    viewBox: '0 0 100 100',
+    role: 'img',
+    'aria-label': 'Your Hermes sigil, drawn from the hours, months and days you worked',
+    style: { width: size, height: size, overflow: 'visible', display: 'block' },
+    children: [
+      jsx('circle', { cx: 50, cy: 50, r: SIGIL.ring, fill: 'none', stroke: c.faint, strokeWidth: 0.3 }),
+      ...sigilLoops(shape).map((loop, i) => jsx('polygon', { points: points(loop.map(at => dots[at])), fill: 'none', stroke: c.chips[1], strokeOpacity: 0.5, strokeWidth: 0.35, strokeLinejoin: 'round', className: 'hw-fade', style: delay(ms + 900 + i * 80) }, `l${i}`)),
+      ...shape.nodes.map((node, i) => {
+        const [from, to] = sigilSpoke(shape, node)
+        const [x1, y1] = polar(50, 50, node.angle, from)
+        const [x2, y2] = polar(50, 50, node.angle, to)
+        return jsx('line', { x1, y1, x2, y2, stroke: c.soft, strokeOpacity: 0.55, strokeWidth: 0.35, strokeLinecap: 'round', className: 'hw-fade', style: delay(ms + 600 + i * 40) }, `s${i}`)
+      }),
+      jsx('path', { d: path, fill: rgba(c.accent, c.light ? 0.14 : 0.2), stroke: 'none', className: 'hw-fade', style: delay(ms + 500) }),
+      jsx('path', { d: path, fill: 'none', stroke: c.accent, strokeWidth: 0.5, strokeLinejoin: 'round', pathLength: 1, className: draw ? 'hw-draw' : undefined, style: delay(ms) }),
+      jsx('circle', { cx: 50, cy: 50, r: SIGIL.hub, fill: rgba(c.deep, 0.6), stroke: c.ink, strokeWidth: 0.45, className: 'hw-pop', style: { ...HUB_ORIGIN, ...delay(ms + 1200) } }),
+      jsx('polygon', { points: points(shape.corners.map(angle => polar(50, 50, angle, SIGIL.hub))), fill: 'none', stroke: c.ink, strokeWidth: 0.45, strokeLinejoin: 'round', className: 'hw-pop', style: { ...HUB_ORIGIN, ...delay(ms + 1250) } }),
+      jsx('circle', { cx: 50, cy: 50, r: 1.2, fill: c.ink, className: 'hw-pop', style: { ...HUB_ORIGIN, ...delay(ms + 1300) } }),
+      ...shape.nodes.map((node, i) => jsx('circle', {
+        cx: dots[i][0], cy: dots[i][1], r: sigilNodeRadius(node), fill: c.chips[1], stroke: c.deep, strokeWidth: 0.6,
+        className: 'hw-pop', style: { transformBox: 'fill-box', transformOrigin: 'center', ...delay(ms + 900 + i * 50) }
+      }, `d${i}`))
+    ]
+  })
+}
+
+function paintSigil(ctx, c, data, cx, cy, radius, alpha = 1) {
+  const shape = sigilShape(data)
+  const k = radius / 40
+  const at = (angle, r) => polar(cx, cy, angle, r * k)
+  const dots = shape.nodes.map(node => at(node.angle, SIGIL.ring))
+  const outline = list => {
+    ctx.beginPath()
+    list.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    ctx.closePath()
+  }
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = rgba(c.ink, 0.16)
+  ctx.lineWidth = Math.max(1, 0.3 * k)
+  ctx.beginPath()
+  ctx.arc(cx, cy, SIGIL.ring * k, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.strokeStyle = rgba(c.chips[1], 0.5)
+  ctx.lineWidth = Math.max(1, 0.35 * k)
+  sigilLoops(shape).forEach(loop => {
+    outline(loop.map(i => dots[i]))
+    ctx.stroke()
+  })
+  ctx.strokeStyle = rgba(c.ink, 0.3)
+  shape.nodes.forEach(node => {
+    const [from, to] = sigilSpoke(shape, node)
+    const [x1, y1] = at(node.angle, from)
+    const [x2, y2] = at(node.angle, to)
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+  })
+  ctx.beginPath()
+  traceSigil(ctx, shape, cx, cy, k)
+  ctx.fillStyle = rgba(c.accent, c.light ? 0.14 : 0.2)
+  ctx.fill()
+  ctx.strokeStyle = c.accent
+  ctx.lineWidth = Math.max(1, 0.5 * k)
+  ctx.stroke()
+  ctx.fillStyle = rgba(c.deep, 0.6)
+  ctx.strokeStyle = c.ink
+  ctx.lineWidth = Math.max(1, 0.45 * k)
+  ctx.beginPath()
+  ctx.arc(cx, cy, SIGIL.hub * k, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  outline(shape.corners.map(angle => at(angle, SIGIL.hub)))
+  ctx.stroke()
+  ctx.fillStyle = c.ink
+  ctx.beginPath()
+  ctx.arc(cx, cy, 1.2 * k, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = c.chips[1]
+  ctx.strokeStyle = c.deep
+  ctx.lineWidth = 0.6 * k
+  shape.nodes.forEach((node, i) => {
+    ctx.beginPath()
+    ctx.arc(dots[i][0], dots[i][1], sigilNodeRadius(node) * k, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  })
+  ctx.restore()
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
