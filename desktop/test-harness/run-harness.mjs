@@ -26,6 +26,14 @@ globalThis.ResizeObserver =
     disconnect() {}
   }
 
+const reactWarnings = []
+const reportError = console.error
+console.error = (...args) => {
+  const text = args.map(String).join(' ')
+  if (/unique "key" prop|Encountered two children with the same key/.test(text)) reactWarnings.push(text.split('\n')[0] + ' ' + (text.match(/render method of `\w+`/) || [''])[0])
+  reportError(...args)
+}
+
 const { render, screen, waitFor, fireEvent } = await import('@testing-library/react')
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -97,7 +105,7 @@ globalThis.__cadenceActivityImpl = async argv => {
 }
 
 const sdkUrl = pathToFileURL(join(__dirname, 'stubs', 'plugin-sdk', 'index.js')).href
-const { clearQueryCache } = await import(sdkUrl)
+const { clearQueryCache, host: sdkHost } = await import(sdkUrl)
 
 const pluginUrl = pathToFileURL(pluginPath).href + '?t=' + Date.now()
 const mod = await import(pluginUrl)
