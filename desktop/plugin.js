@@ -4013,6 +4013,190 @@ function VideoMaker({ c, data, colorway, size, handle, onClose }) {
   })
 }
 
+function ShareSlide({ c, data, colorway, setColorway, wide }) {
+  const canvasRef = useRef(null)
+  const [layout, setLayout] = useState(() => (CARD_LAYOUTS[readKey(WRAPPED_KEYS.layout, 'bento')] ? readKey(WRAPPED_KEYS.layout, 'bento') : 'bento'))
+  const [size, setSize] = useState(() => (CARD_SIZES[readKey(WRAPPED_KEYS.size, 'story')] ? readKey(WRAPPED_KEYS.size, 'story') : 'story'))
+  const [handle, setHandle] = useState(() => readKey(WRAPPED_KEYS.handle, ''))
+  const [note, setNote] = useState('')
+  const [fontsReady, setFontsReady] = useState(false)
+  const [canShare, setCanShare] = useState(false)
+  const [filming, setFilming] = useState(false)
+  useEffect(() => {
+    let live = true
+    loadCardFonts().then(() => { if (live) setFontsReady(true) })
+    return () => { live = false }
+  }, [])
+  useEffect(() => {
+    const node = canvasRef.current
+    if (node && !reducedMotion() && node.animate) node.animate([{ opacity: 0.35, transform: 'scale(.965)', filter: 'blur(3px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' })
+  }, [colorway, layout, size])
+  useEffect(() => {
+    if (canvasRef.current) paintCard(canvasRef.current, { data, colorway, layout, size, handle })
+  }, [data, colorway, layout, size, handle, fontsReady])
+  useEffect(() => {
+    try {
+      const probe = typeof File === 'function' ? new File([''], 'probe.png', { type: 'image/png' }) : null
+      setCanShare(Boolean(probe && navigator.canShare && navigator.share && navigator.canShare({ files: [probe] })))
+    } catch {
+      setCanShare(false)
+    }
+  }, [])
+  const remember = (key, value, set) => {
+    set(value)
+    saveView(key, value)
+  }
+  const flash = text => {
+    setNote(text)
+    setTimeout(() => setNote(current => (current === text ? '' : current)), 2600)
+  }
+  const stop = event => event.stopPropagation()
+  const tilt = event => {
+    const node = canvasRef.current
+    if (!node || reducedMotion() || event.pointerType === 'touch') return
+    const rect = node.getBoundingClientRect()
+    const x = (event.clientX - rect.left) / rect.width - 0.5
+    const y = (event.clientY - rect.top) / rect.height - 0.5
+    node.style.transform = `perspective(900px) rotateY(${(x * 10).toFixed(2)}deg) rotateX(${(-y * 10).toFixed(2)}deg) scale(1.02)`
+    node.style.filter = c.chroma ? `drop-shadow(${(-x * 6).toFixed(1)}px 0 rgba(242,0,0,.45)) drop-shadow(${(x * 6).toFixed(1)}px 0 rgba(121,242,0,.45))` : ''
+  }
+  const settle = () => {
+    const node = canvasRef.current
+    if (!node) return
+    node.style.transform = ''
+    node.style.filter = ''
+  }
+  const download = async () => {
+    try {
+      saveBlob(await canvasBlob(canvasRef.current), cardFileName(data, size, layout))
+      flash('Saved the card')
+    } catch (error) {
+      flash(error.message)
+    }
+  }
+  const downloadAll = async () => {
+    try {
+      for (const key of Object.keys(CARD_SIZES)) {
+        const canvas = document.createElement('canvas')
+        paintCard(canvas, { data, colorway, layout, size: key, handle })
+        saveBlob(await canvasBlob(canvas), cardFileName(data, key, layout))
+      }
+      flash('Saved all five sizes')
+    } catch (error) {
+      flash(error.message)
+    }
+  }
+  const share = async () => {
+    try {
+      const blob = await canvasBlob(canvasRef.current)
+      const file = new File([blob], cardFileName(data, size, layout), { type: 'image/png' })
+      await navigator.share({ files: [file], text: caption(data) })
+    } catch (error) {
+      if (error && error.name !== 'AbortError') flash(error.message)
+    }
+  }
+  const copy = async () => {
+    try {
+      await copyText(caption(data))
+      flash('Caption copied')
+    } catch (error) {
+      flash(error.message)
+    }
+  }
+  const spec = CARD_SIZES[size]
+  const buttonStyle = primary => ({
+    border: `1px solid ${primary ? c.accent : c.faint}`,
+    background: primary ? c.accent : 'transparent',
+    color: primary ? (c.light ? c.bg : c.deep) : c.ink,
+    minHeight: 40
+  })
+  return jsxs('div', {
+    className: 'hw-slide hw-studio',
+    style: { gap: wide ? 32 : 12, flexDirection: wide ? 'row' : 'column', cursor: 'auto', paddingBottom: wide ? 32 : u(5) },
+    onClick: stop,
+    onPointerDown: stop,
+    children: [
+      jsxs('div', {
+        className: 'hw-pop',
+        style: wide
+          ? { flex: '1 1 58%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }
+          : { flex: 'none', height: '46%', display: 'flex', flexDirection: 'column', gap: 10 },
+        children: [
+          jsx(Eyebrow, { c, children: 'Share your year' }),
+          jsx('div', {
+            style: { flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' },
+            children: jsx('canvas', {
+              ref: canvasRef,
+              className: 'hw-holo',
+              onPointerMove: tilt,
+              onPointerLeave: settle,
+              role: 'img',
+              'aria-label': `Hermes Wrapped ${data.year} share card, ${spec.label} size`,
+              style: {
+                maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto',
+                aspectRatio: `${spec.w} / ${spec.h}`, borderRadius: 10, boxShadow: '0 18px 50px rgba(0,0,0,.35)', border: `1px solid ${c.faint}`
+              }
+            })
+          })
+        ]
+      }),
+      jsxs('div', {
+        className: 'hw-scroll',
+        style: {
+          ...(wide
+            ? { flex: '1 1 42%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'auto', paddingRight: 10 }
+            : { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto', paddingRight: 6 }),
+          '--hw-thumb': rgba(c.ink, 0.2),
+          '--hw-thumb-hot': c.accent
+        },
+        children: [
+          jsx(Swatches, { c, value: colorway, onChange: setColorway }),
+          jsx(Picker, { c, label: 'Layout', aside: CARD_LAYOUTS[layout], value: layout, onChange: value => remember(WRAPPED_KEYS.layout, value, setLayout), options: Object.entries(CARD_LAYOUTS) }),
+          jsx(Picker, { c, label: 'Size', aside: spec.detail, value: size, onChange: value => remember(WRAPPED_KEYS.size, value, setSize), options: Object.entries(CARD_SIZES).map(([id, row]) => [id, row.label]) }),
+          jsxs('label', {
+            style: { display: 'flex', flexDirection: 'column', gap: 8 },
+            children: [
+              jsx(SectionHead, { c, label: 'Handle on the card', aside: 'Optional' }),
+              jsx('input', {
+                value: handle,
+                maxLength: 32,
+                placeholder: '@you',
+                spellCheck: false,
+                onChange: event => remember(WRAPPED_KEYS.handle, event.target.value.replace(/[^\w.@-]/g, ''), setHandle),
+                style: { background: c.ghost, color: c.ink, border: `1px solid ${c.faint}`, borderRadius: 10, padding: '10px 12px', fontSize: 16 }
+              })
+            ]
+          }),
+          jsx('div', { className: 'hw-body', style: { fontSize: 12, color: c.soft }, children: 'Cards and videos are made on this device. Nothing leaves it unless you share it. Chat titles and project names never go on a card.' }),
+          jsxs('div', {
+            style: { position: 'sticky', bottom: 0, marginTop: 'auto', paddingTop: 28, paddingBottom: 2, display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(to bottom, ${rgba(c.deep, 0)}, ${c.deep} 24px)` },
+            children: [
+              jsxs('div', {
+                style: { display: 'flex', gap: 8 },
+                children: [
+                  jsx('button', { type: 'button', className: 'hw-pill', style: { ...buttonStyle(true), flex: 1, minHeight: 44, justifyContent: 'center' }, onClick: download, children: 'Save image' }),
+                  jsx('button', { type: 'button', className: 'hw-pill', style: { ...buttonStyle(false), borderColor: c.accent, background: c.deep, flex: 1, minHeight: 44, justifyContent: 'center' }, onClick: () => setFilming(true), children: 'Save video' }),
+                  canShare ? jsx('button', { type: 'button', className: 'hw-pill', style: { ...buttonStyle(false), minHeight: 44 }, onClick: share, children: 'Share' }) : null
+                ]
+              }),
+              jsxs('div', {
+                style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+                children: [
+                  jsx('button', { type: 'button', className: 'hw-pill hw-quiet', style: { border: 0, background: 'transparent', color: c.soft, paddingLeft: 0 }, onClick: downloadAll, children: 'Save all sizes' }),
+                  jsx('span', { 'aria-hidden': 'true', style: { color: c.faint }, children: '·' }),
+                  jsx('button', { type: 'button', className: 'hw-pill hw-quiet', style: { border: 0, background: 'transparent', color: c.soft }, onClick: copy, children: 'Copy caption' }),
+                  jsx('span', { role: 'status', 'aria-live': 'polite', className: 'hw-mono', style: { marginLeft: 'auto', fontSize: 11, color: c.accent }, children: note })
+                ]
+              })
+            ]
+          })
+        ]
+      }),
+      filming ? jsx(VideoMaker, { c, data, colorway, size, handle, onClose: () => setFilming(false) }) : null
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
