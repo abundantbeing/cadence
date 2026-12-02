@@ -165,81 +165,81 @@ function Heatmap({ cells, mode, rangeStart, selected, onSelect }) {
     ref: hostRef,
     className: 'w-full overflow-x-auto',
     children: jsxs('div', {
-      className: 'mx-auto',
-      style: { width: graphWidth },
-      children: [
-        jsx('div', {
-          className: 'relative text-[0.68rem] leading-none text-(--ui-text-tertiary)',
-          style: { height: 16, marginLeft: labelWidth + gutter, marginBottom: 6 },
-          children: months.map(month => jsx('span', {
-            style: { position: 'absolute', left: month.column * (cell + gap), whiteSpace: 'nowrap' },
-            children: month.label
-          }, `${month.label}-${month.column}`))
-        }),
-        jsxs('div', {
-          className: 'flex items-start',
-          style: { gap: gutter },
-          children: [
-            jsx('div', {
-              className: 'shrink-0 text-right text-[0.62rem] leading-none text-(--ui-text-tertiary)',
-              style: { width: labelWidth, display: 'grid', gridTemplateRows: `repeat(7, ${track})`, rowGap: gap },
-              children: ['Monday', '', 'Wednesday', '', 'Friday', '', ''].map((label, index) => jsx('span', {
-                style: { height: cell, lineHeight: `${cell}px`, fontSize: 11, whiteSpace: 'nowrap' },
-                children: label
-              }, index))
-            }),
-            jsx('div', {
-              style: {
-                display: 'grid',
-                gridTemplateRows: `repeat(7, ${track})`,
-                gridAutoColumns: track,
-                gridAutoFlow: 'column',
-                gap
-              },
-              children: points.map(cellPoint => {
-                const step = cellPoint.future ? 0 : level(metricValue(cellPoint, mode, cellPoint.cumulative), max)
-                const chosen = selected === cellPoint.day
-                return jsx('button', {
-                  type: 'button',
-                  title: cellPoint.future ? cellPoint.day : `${cellPoint.day}: ${compact(cellPoint.tokens)} estimated tokens, ${cellPoint.sessions} sessions`,
-                  'aria-label': cellPoint.day,
-                  style: {
-                    width: cell,
-                    height: cell,
-                    padding: 0,
-                    border: 0,
-                    borderRadius: 2,
-                    display: 'block',
-                    boxSizing: 'border-box',
-                    background: cellPoint.future ? 'transparent' : cellColor(step),
-                    opacity: !cellPoint.future && rangeStart && cellPoint.day < rangeStart ? 0.28 : 1,
-                    boxShadow: chosen ? 'inset 0 0 0 1px var(--ui-text-primary, var(--foreground))' : 'none'
-                  },
-                  onClick: () => !cellPoint.future && onSelect(cellPoint.day)
-                }, cellPoint.day)
+        className: 'mx-auto',
+        style: { width: graphWidth },
+        children: [
+          jsx('div', {
+            className: 'relative text-[0.68rem] leading-none text-(--ui-text-tertiary)',
+            style: { height: 16, marginLeft: labelWidth + gutter, marginBottom: 6 },
+            children: months.map(month => jsx('span', {
+              style: { position: 'absolute', left: month.column * (cell + gap), whiteSpace: 'nowrap' },
+              children: month.label
+            }, `${month.label}-${month.column}`))
+          }),
+          jsxs('div', {
+            className: 'flex items-start',
+            style: { gap: gutter },
+            children: [
+              jsx('div', {
+                className: 'shrink-0 text-right text-[0.62rem] leading-none text-(--ui-text-tertiary)',
+                style: { width: labelWidth, display: 'grid', gridTemplateRows: `repeat(7, ${track})`, rowGap: gap },
+                children: ['Monday', '', 'Wednesday', '', 'Friday', '', ''].map((label, index) => jsx('span', {
+                  style: { height: cell, lineHeight: `${cell}px`, fontSize: 11, whiteSpace: 'nowrap' },
+                  children: label
+                }, index))
+              }),
+              jsx('div', {
+                style: {
+                  display: 'grid',
+                  gridTemplateRows: `repeat(7, ${track})`,
+                  gridAutoColumns: track,
+                  gridAutoFlow: 'column',
+                  gap
+                },
+                children: points.map(cellPoint => {
+                  const step = cellPoint.future ? 0 : level(metricValue(cellPoint, mode, cellPoint.cumulative), max)
+                  const chosen = selected === cellPoint.day
+                  return jsx('button', {
+                    type: 'button',
+                    title: cellPoint.future ? cellPoint.day : `${cellPoint.day}: ${compact(cellPoint.tokens)} estimated tokens, ${cellPoint.sessions} sessions`,
+                    'aria-label': cellPoint.day,
+                    style: {
+                      width: cell,
+                      height: cell,
+                      padding: 0,
+                      border: 0,
+                      borderRadius: 2,
+                      display: 'block',
+                      boxSizing: 'border-box',
+                      background: cellPoint.future ? 'transparent' : cellColor(step),
+                      opacity: !cellPoint.future && rangeStart && cellPoint.day < rangeStart ? 0.28 : 1,
+                      boxShadow: chosen ? 'inset 0 0 0 1px var(--ui-text-primary, var(--foreground))' : 'none'
+                    },
+                    onClick: () => !cellPoint.future && onSelect(cellPoint.day)
+                  }, cellPoint.day)
+                })
               })
-            })
-          ]
-        }),
-        jsxs('div', {
-          className: 'mt-2 flex items-center justify-end gap-1 text-[0.62rem] text-(--ui-text-tertiary)',
-          style: { marginLeft: labelWidth + gutter },
-          children: [
-            jsx('span', { children: 'Less' }),
-            [0, 1, 2, 3, 4].map(step => jsx('span', {
-              'aria-hidden': 'true',
-              style: {
-                width: cell,
-                height: cell,
-                borderRadius: 2,
-                background: cellColor(step),
-                display: 'inline-block'
-              }
-            }, step)),
-            jsx('span', { children: 'More' })
-          ]
-        })
-      ]
+            ]
+          }),
+          jsxs('div', {
+            className: 'mt-2 flex items-center justify-end gap-1 text-[0.62rem] text-(--ui-text-tertiary)',
+            style: { marginLeft: labelWidth + gutter },
+            children: [
+              jsx('span', { children: 'Less' }),
+              [0, 1, 2, 3, 4].map(step => jsx('span', {
+                'aria-hidden': 'true',
+                style: {
+                  width: cell,
+                  height: cell,
+                  borderRadius: 2,
+                  background: cellColor(step),
+                  display: 'inline-block'
+                }
+              }, step)),
+              jsx('span', { children: 'More' })
+            ]
+          })
+        ]
     })
   })
 }
