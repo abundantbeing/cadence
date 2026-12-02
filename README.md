@@ -38,7 +38,7 @@ The page also has an All profiles and This profile switch. In the all view, each
 
 Your year with Hermes Agent as a story you tap through, then share. Open it from the sidebar, the command palette (Open Hermes Wrapped), or the Hermes Wrapped button on the Cadence page.
 
-![Hermes Wrapped slides: your archetype, your sigil, your ascent and how you talked to Hermes](assets/wrapped-slides.jpg)
+![Hermes Wrapped slides: the 2026 opening slide, your sigil, your biggest month and your rhythm](assets/wrapped-slides.jpg)
 
 - Messages, your busiest month and day, the hours you keep, streaks, models and tools
 - GitHub pushes, commits and pull requests your agents shipped
