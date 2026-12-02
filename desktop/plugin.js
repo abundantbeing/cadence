@@ -3110,6 +3110,65 @@ function Swatches({ c, value, onChange }) {
   })
 }
 
+const VIDEO_MOODS = {
+  night: { bpm: 92, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'late-night lo-fi' },
+  dawn: { bpm: 108, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'sunrise pop' },
+  shipper: { bpm: 124, root: 48, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'house', lead: 'sawtooth', label: 'deploy-day house' },
+  conductor: { bpm: 118, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'arp', lead: 'square', label: 'orchestral arpeggios' },
+  polyglot: { bpm: 112, root: 52, scale: [0, 2, 4, 6, 7, 9, 11], feel: 'arp', lead: 'triangle', label: 'dreamy arpeggios' },
+  marathoner: { bpm: 128, root: 43, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'house', lead: 'sawtooth', label: 'endless-run techno' },
+  inventor: { bpm: 120, root: 47, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'arp', lead: 'square', label: 'workshop electro' },
+  diplomat: { bpm: 100, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'warm and bright' },
+  storm: { bpm: 140, root: 40, scale: [0, 1, 3, 5, 7, 8, 10], feel: 'heavy', lead: 'sawtooth', label: 'thunder drums' },
+  seeker: { bpm: 104, root: 49, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'lofi', lead: 'triangle', label: 'curious lo-fi' },
+  orator: { bpm: 96, root: 46, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'spoken-word lo-fi' },
+  teacher: { bpm: 110, root: 48, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'square', label: 'bright and clever' }
+}
+
+const VIDEO_TRANSITIONS = ['punch', 'wipe', 'glitch', 'iris']
+
+function videoMood(data) {
+  return VIDEO_MOODS[data.archetype && data.archetype.key] || VIDEO_MOODS.shipper
+}
+
+function videoPlan(data) {
+  const mood = videoMood(data)
+  const beat = 60 / mood.bpm
+  const long = mood.bpm >= 104 ? 8 : 6
+  const quick = 4
+  const ship = data.shipping || {}
+  const keys = [
+    ['intro', long],
+    ['messages', quick],
+    ['calendar', quick],
+    ['hour', quick],
+    ship.pushes || ship.commits ? ['shipping', quick] : null,
+    data.mood && moodLead(data.mood).value ? ['mood', quick] : null,
+    data.models && data.models.top && data.models.top.length ? ['model', quick] : null,
+    agentCount(data) > 1 ? ['pantheon', quick] : null,
+    ['sigil', long],
+    ['archetype', long],
+    ['ascent', quick],
+    ['outro', long]
+  ].filter(Boolean)
+  let at = 0
+  const scenes = keys.map(([key, beats], index) => {
+    const scene = { key, start: at * beat, beats, length: beats * beat, transition: index ? VIDEO_TRANSITIONS[(index - 1) % VIDEO_TRANSITIONS.length] : 'none' }
+    at += beats
+    return scene
+  })
+  return { mood, beat, beats: at, scenes, duration: at * beat + 0.6 }
+}
+
+function ease(p) {
+  return 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3)
+}
+
+function easeBack(p) {
+  const x = Math.min(1, Math.max(0, p))
+  return 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2)
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
