@@ -1679,6 +1679,147 @@ function paintSigil(ctx, c, data, cx, cy, radius, alpha = 1) {
   ctx.restore()
 }
 
+function IntroSlide({ c, data }) {
+  return jsxs('div', {
+    className: 'hw-slide',
+    style: { justifyContent: 'flex-end' },
+    children: [
+      jsx(Rays, { c, y: 112, opacity: 0.3 }),
+      jsx(Watermark, { c, top: '18%' }),
+      jsx(Eyebrow, { c, children: `Hermes Wrapped${agentNote(data) ? ` · ${agentNote(data)}` : ''}` }),
+      jsx(Big, { c, size: 40, ms: 120, style: { marginTop: u(2) }, fit: String(data.year), children: String(data.year) }),
+      jsx(Line, { c, ms: 380, style: { fontSize: u(5.2), marginTop: u(3) }, children: 'Your year with Hermes Agent.' }),
+      jsx(Line, { c, ms: 560, soft: true, style: { marginTop: u(1.5) }, children: data.complete ? 'The whole year, read on this machine.' : `So far, through ${niceDate(data.generated_on)}. Read on this machine, never uploaded.` }),
+      jsx('div', { className: 'hw-eyebrow hw-pulse', style: { color: c.accent, marginTop: u(9) }, children: 'Tap to begin  →' })
+    ]
+  })
+}
+
+function MessagesSlide({ c, data }) {
+  const change = growth(data)
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Rings, { c }),
+      jsx(Eyebrow, { c, children: 'Conversations' }),
+      jsxs(Stage, {
+        children: [
+          jsx(Line, { c, ms: 150, style: { fontSize: u(4.6) }, children: 'You and Hermes traded' }),
+          jsx(Big, { c, size: 27, ms: 250, style: { marginTop: u(2), color: c.accent }, fit: fmt(data.totals.messages), children: jsx(CountUp, { value: data.totals.messages }) }),
+          jsx(Line, { c, ms: 450, style: { fontSize: u(4.6) }, children: 'messages this year.' }),
+          jsx(YearLine, { c, daily: data.calendar.daily || [], start: data.calendar.start })
+        ]
+      }),
+      jsxs('div', {
+        style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4) },
+        children: [
+          jsx(StatTile, { c, label: 'Sessions', value: fmt(data.totals.sessions), ms: 600 }),
+          jsx(StatTile, { c, label: 'Active days', value: fmt(data.totals.active_days), ms: 700 }),
+          jsx(StatTile, { c, label: 'Tokens', value: compact(data.totals.tokens), ms: 800 }),
+          jsx(StatTile, {
+            c,
+            label: change == null ? 'You sent' : `vs ${data.year - 1}`,
+            value: change == null ? compact(data.totals.user_messages) : `${change >= 0 ? '+' : ''}${change}%`,
+            tint: change == null ? undefined : c.chips[1],
+            ms: 900
+          })
+        ]
+      })
+    ]
+  })
+}
+
+function CalendarSlide({ c, data }) {
+  const peakDay = data.peaks.day
+  const month = data.peaks.month
+  const daily = data.calendar.daily
+  const max = Math.max(1, ...data.calendar.monthly)
+  const firstDay = daily.findIndex(Boolean)
+  const span = firstDay < 0 ? 0 : daily.length - firstDay
+  const active = data.totals.active_days || daily.filter(Boolean).length
+  const perDay = active ? data.totals.messages / active : 0
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: `${data.year} in pixels` }),
+      jsx(Big, { c, size: 15, ms: 120, style: { marginTop: u(6) }, fit: month ? month.name : '—', children: month ? month.name : '—' }),
+      jsx(Line, { c, ms: 260, soft: true, children: month ? `was your biggest month, with ${plural(month.messages, 'message')}.` : '' }),
+      jsx('div', {
+        style: { display: 'flex', alignItems: 'flex-end', gap: u(1.2), flex: '1 1 auto', minHeight: u(18), maxHeight: u(46), marginTop: u(6) },
+        children: data.calendar.monthly.map((value, i) => jsxs('div', {
+          style: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: u(1), height: '100%', justifyContent: 'flex-end' },
+          children: [
+            jsx('div', {
+              className: 'hw-rise-up',
+              style: {
+                width: '100%', height: `${Math.max(3, (value / max) * 100)}%`, borderRadius: u(0.8),
+                background: month && i === month.index ? c.accent : c.faint, ...delay(200 + i * 60)
+              }
+            }),
+            jsx('div', { className: 'hw-mono', style: { fontSize: u(1.9), color: c.soft }, children: MONTH_SHORT[i][0] })
+          ]
+        }, i))
+      }),
+      jsx(YearGrid, { c, data, style: { marginTop: u(6) } }),
+      jsx('div', {
+        style: { marginTop: 'auto', paddingTop: u(4), display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: u(2) },
+        children: [
+          jsx(StatTile, { c, label: 'Days active', value: fmt(active), sub: span ? `of ${fmt(span)} since day one` : '', tint: c.accent, ms: 700 }, 'active'),
+          jsx(StatTile, { c, label: 'Busiest day', value: peakDay ? niceDate(peakDay.date) : '—', sub: peakDay ? plural(peakDay.messages, 'message') : '', tint: c.chips[1], ms: 790 }, 'busiest'),
+          jsx(StatTile, { c, label: 'Daily average', value: fmt(perDay), sub: 'on days you showed up', tint: c.chips[2], ms: 880 }, 'average')
+        ]
+      })
+    ]
+  })
+}
+
+function RhythmSlide({ c, data }) {
+  const p = data.peaks
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Eyebrow, { c, children: 'Your rhythm' }),
+      jsx(Big, { c, size: 15.5, ms: 120, style: { marginTop: u(6) }, fit: p.chronotype.label, children: p.chronotype.label }),
+      jsx(Line, { c, ms: 260, soft: true, children: `${Math.round(p.chronotype.share * 100)}% of your messages landed ${CHRONO_PHRASES[p.chronotype.key] || 'in that window'}.` }),
+      jsx('div', { style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: u(40), padding: `${u(3)} 0` }, children: jsx(Clock, { c, hourly: data.calendar.hourly, peak: p.hour ? p.hour.hour : null, chronotype: p.chronotype.key }) }),
+      data.calendar.weekday ? jsx(WeekStrip, { c, weekday: data.calendar.weekday, favourite: p.weekday ? p.weekday.index : -1 }) : null,
+      jsxs('div', {
+        style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4), marginTop: u(4) },
+        children: [
+          jsx(StatTile, { c, label: 'Peak hour', value: p.hour ? p.hour.label : '—', tint: c.accent, ms: 500 }),
+          jsx(StatTile, { c, label: 'Favourite day', value: p.weekday ? p.weekday.name.slice(0, 3) : '—', sub: p.weekday ? p.weekday.name : '', ms: 620 })
+        ]
+      })
+    ]
+  })
+}
+
+function StreakSlide({ c, data }) {
+  const s = data.streak
+  return jsxs('div', {
+    className: 'hw-slide',
+    children: [
+      jsx(Rays, { c, x: 100, y: 0, opacity: 0.16 }),
+      jsx(Eyebrow, { c, children: 'Streak' }),
+      jsxs(Stage, {
+        children: [
+          jsx(Big, { c, size: 52, ms: 120, style: { color: c.accent }, fit: fmt(s.longest), children: jsx(CountUp, { value: s.longest, duration: 900 }) }),
+          jsx(Line, { c, ms: 260, style: { fontSize: u(5) }, children: s.longest === 1 ? 'day in a row, your longest run.' : 'days in a row, your longest run.' }),
+          s.start ? jsx(Line, { c, ms: 380, soft: true, children: `${niceDate(s.start)} to ${niceDate(s.end)}. No day off.` }) : null,
+          jsx('div', { style: { marginTop: u(7) }, children: jsx(Dots, { c, count: s.longest, tint: c.chips[0] }) }),
+        ]
+      }),
+      jsxs('div', {
+        style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(2.4) },
+        children: [
+          jsx(StatTile, { c, label: 'Active days', value: fmt(data.totals.active_days), sub: `of ${data.calendar.daily.length}`, ms: 700 }),
+          jsx(StatTile, { c, label: 'Current streak', value: `${s.current}d`, sub: s.current ? 'still going' : 'start a new one today', ms: 800 })
+        ]
+      })
+    ]
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
