@@ -761,143 +761,115 @@ function ActivityPage() {
   const longest = data.longest_stretch
   const weeks = data.weeks
   const rangeStart = range === 'all' ? null : localDay(Number(range) - 1)
-  const weekNote = weeks
-    ? `This week ${compact(weeks.this.tokens)} across ${weeks.this.days} days. Last week ${compact(weeks.last.tokens)} across ${weeks.last.days} days.`
-    : ''
+  const weekNote = weekLine(weeks)
   const rhythm = span.rhythm
-  return jsxs('div', {
-    className: 'flex h-full w-full flex-col gap-6 overflow-y-auto px-8 py-6',
-    children: [
-      jsxs('div', {
-        className: 'flex items-end justify-between gap-4',
-        children: [
-          jsxs('div', {
-            children: [
-              jsx('h1', { className: 'text-[1.05rem] font-medium text-foreground', children: 'Cadence' }),
-              jsx('p', {
-                className: 'text-[0.72rem] text-(--ui-text-tertiary)',
-                children: data.scope === 'all'
-                  ? `Days you used Hermes across ${(data.included_profiles || []).length} profiles. A continued chat counts on the day it continued.`
-                  : 'Days you used Hermes. A continued chat counts on the day it continued.'
-              })
-            ]
-          }),
-          jsx('div', {
-            className: 'flex items-center gap-3',
-            children: [
-              jsx('div', {
-                className: 'flex gap-3 text-[0.72rem]',
-                children: SCOPES.map(([id, label]) => jsx('button', {
-                  type: 'button',
-                  className: id === (data.scope || 'profile') ? 'text-foreground' : 'text-(--ui-text-tertiary)',
-                  onClick: () => { saveView(SCOPE_KEY, id); setScope(id); setSelected(null) },
-                  children: label
-                }, id))
-              }),
-              jsx('div', {
-                className: 'flex gap-3 text-[0.72rem]',
-                children: [['30', '30 days'], ['90', '90 days'], ['all', 'All time']].map(([id, label]) => jsx('button', {
-                  type: 'button',
-                  className: id === range ? 'text-foreground' : 'text-(--ui-text-tertiary)',
-                  onClick: () => setRange(id),
-                  children: label
-                }, id))
-              }),
-              jsx(Button, { size: 'xs', variant: 'text', onClick: () => void report.refetch(), children: 'Refresh' })
-            ]
-          })
-        ]
-      }),
-      jsx('div', {
-        className: 'overflow-hidden rounded-xl border border-(--ui-stroke-tertiary)',
-        style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' },
-        children: [
-          jsx(Stat, { label: range === 'all' ? 'Lifetime tokens' : `${range} day tokens`, value: compact(span.tokens), hint: 'includes cache' }),
-          jsx(Stat, { label: 'Peak day', value: compact(span.peak_tokens), hint: span.peak_day || 'estimated', rule: true }),
-          jsx(Stat, { label: 'Longest stretch', value: longest ? longest.label : '—', hint: longest ? longest.day : 'no timed run yet', rule: true }),
-          jsx(Stat, { label: 'Longest streak', value: `${streaks.longest}d`, hint: `${streaks.active_days} active days`, rule: true }),
-          jsx(Stat, { label: 'Current streak', value: `${streaks.current}d`, hint: streaks.current ? 'through today or yesterday' : 'no recent day', rule: true })
-        ]
-      }),
-      jsxs('section', {
-        children: [
-          jsxs('div', {
-            className: 'mb-3 flex items-center justify-between gap-3',
-            children: [
-              jsx('h2', { className: 'text-[0.82rem] font-medium text-foreground', children: 'Token activity' }),
-              jsx('div', {
-                className: 'flex gap-3 text-[0.72rem]',
-                children: ['daily', 'weekly', 'cumulative'].map(id => jsx('button', {
-                  type: 'button',
-                  className: id === mode ? 'text-foreground' : 'text-(--ui-text-tertiary)',
-                  onClick: () => setMode(id),
-                  children: id[0].toUpperCase() + id.slice(1)
-                }, id))
-              })
-            ]
-          }),
-          jsx(Heatmap, { cells: data.cells, mode, rangeStart, selected, onSelect: day => setSelected(day === selected ? null : day) }),
-          jsx('div', {
-            className: 'mt-3 text-[0.72rem] text-(--ui-text-tertiary)',
-            children: [
-              weekNote,
-              rhythm ? ` Busiest on ${rhythm.weekday} around ${rhythm.hour}.` : ''
-            ].join('')
-          }),
-          jsx('div', {
-            className: 'mt-2 text-[0.62rem] text-(--ui-text-tertiary)',
-            children: 'Estimated across the days a chat was active. Not a provider invoice. Click a day for its chats.'
-          })
-        ]
-      }),
-      selected ? jsxs('section', {
-        children: [
-          jsx('h2', { className: 'mb-2 text-[0.82rem] font-medium text-foreground', children: selected }),
-          detail.isLoading ? jsx(Skeleton, { className: 'h-16' }) : jsx('ul', {
-            className: 'flex flex-col gap-1',
-            children: (detail.data?.sessions || []).slice(0, 12).map(session => jsxs('li', {
-              className: 'flex items-center justify-between gap-3 text-[0.72rem]',
+  return jsx('div', {
+    className: 'h-full w-full overflow-y-auto',
+    children: jsxs('div', {
+      className: 'flex flex-col gap-6',
+      style: { padding: '24px clamp(16px, 4vw, 32px)' },
+      children: [
+        jsxs('div', {
+          className: 'flex items-end justify-between gap-4',
+          style: { flexWrap: 'wrap' },
+          children: [
+            jsxs('div', {
               children: [
-                jsx('span', { className: 'min-w-0 truncate text-foreground', children: session.title }),
-                jsx('span', {
-                  className: 'shrink-0 text-(--ui-text-tertiary)',
-                  children: [session.profile, session.source, compact(session.tokens)].filter(Boolean).join(' · ')
+                jsx('h1', { className: 'text-[1.05rem] font-medium text-foreground', children: 'Cadence' }),
+                jsx('p', {
+                  className: 'text-[0.72rem] text-(--ui-text-tertiary)',
+                  children: data.scope === 'all'
+                    ? `Days you used Hermes across ${(data.included_profiles || []).length} profiles. A continued chat counts on the day it continued.`
+                    : 'Days you used Hermes. A continued chat counts on the day it continued.'
                 })
               ]
-            }, session.id))
-          })
-        ]
-      }) : null,
-      jsx('div', {
-        style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16 },
-        children: [
-          jsx(Breakdown, {
-            title: 'Models',
-            rows: modelRows(span.models || data.models),
-            empty: 'No model usage yet.',
-            view: modelView,
-            onView: next => { setModelView(next); saveView('hermes.activity.models', next) },
-            nameLabel: 'Model'
-          }),
-          jsx(Breakdown, {
-            title: 'Where you used Hermes',
-            rows: sourceRows(span.sources || data.sources),
-            empty: 'No sessions yet.',
-            view: placeView,
-            onView: next => { setPlaceView(next); saveView('hermes.activity.places', next) },
-            nameLabel: 'Place'
-          }),
-          data.scope === 'all' ? jsx(Breakdown, {
-            title: 'Agents',
-            rows: profileRows((data.spans ? span.profiles : data.profiles) || []),
-            empty: 'No agent sessions yet.',
-            view: agentView,
-            onView: next => { setAgentView(next); saveView('hermes.cadence.agents', next) },
-            nameLabel: 'Profile'
-          }) : null
-        ]
-      })
-    ]
+            }),
+            jsxs('div', {
+              className: 'flex items-center',
+              style: { gap: 10, flexWrap: 'wrap' },
+              children: [
+                jsx(Toggles, {
+                  label: 'Profiles',
+                  options: SCOPES,
+                  value: data.scope || 'profile',
+                  onChange: id => { saveView(SCOPE_KEY, id); setScope(id); setSelected(null) }
+                }),
+                jsx(Divider, {}),
+                jsx(Toggles, { label: 'Time range', options: [['30', '30 days'], ['90', '90 days'], ['all', 'All time']], value: range, onChange: setRange }),
+                jsx(Divider, {}),
+                jsx(Button, { size: 'xs', variant: 'text', onClick: () => void report.refetch(), children: 'Refresh' }),
+                jsx(Button, { size: 'xs', variant: 'text', onClick: () => host.navigate(WRAPPED_ROUTE), children: 'Hermes Wrapped' })
+              ]
+            })
+          ]
+        }),
+        jsx(WrappedBanner, {}),
+        jsxs('div', {
+          className: 'overflow-hidden rounded-xl border border-(--ui-stroke-tertiary)',
+          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' },
+          children: [
+            jsx(Stat, { label: range === 'all' ? 'Lifetime tokens' : `${range} day tokens`, value: compact(span.tokens), hint: 'includes cache' }),
+            jsx(Stat, { label: 'Peak day', value: compact(span.peak_tokens), hint: span.peak_day || 'estimated', rule: true }),
+            jsx(Stat, { label: 'Longest stretch', value: longest ? longest.label : '—', hint: longest ? longest.day : 'no timed run yet', rule: true }),
+            jsx(Stat, { label: 'Longest streak', value: `${streaks.longest}d`, hint: `${streaks.active_days} active days`, rule: true }),
+            jsx(Stat, { label: 'Current streak', value: `${streaks.current}d`, hint: streaks.current ? 'through today or yesterday' : 'no recent day', rule: true })
+          ]
+        }),
+        jsxs('section', {
+          children: [
+            jsxs('div', {
+              className: 'mb-3 flex items-center justify-between gap-3',
+              children: [
+                jsx('h2', { className: 'text-[0.82rem] font-medium text-foreground', children: 'Token activity' }),
+                jsx(Toggles, { label: 'Heatmap view', options: [['daily', 'Daily'], ['weekly', 'Weekly'], ['cumulative', 'Cumulative']], value: mode, onChange: setMode })
+              ]
+            }),
+            jsx(Heatmap, { cells: data.cells, mode, rangeStart, selected, onSelect: day => setSelected(day === selected ? null : day) }),
+            jsx('div', {
+              className: 'mt-3 text-[0.72rem] text-(--ui-text-tertiary)',
+              children: [
+                weekNote,
+                rhythm ? ` Busiest on ${rhythm.weekday} around ${rhythm.hour}.` : ''
+              ].join('')
+            }),
+            jsx('div', {
+              className: 'mt-2 text-[0.62rem] text-(--ui-text-tertiary)',
+              children: 'Estimated across the days a chat was active. Not a provider invoice. Click a day for its chats.'
+            })
+          ]
+        }),
+        selected ? jsx(DayDetail, { day: selected, query: detail, onClose: () => setSelected(null) }) : null,
+        jsxs('div', {
+          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 16 },
+          children: [
+            jsx(Breakdown, {
+              title: 'Models',
+              rows: modelRows(span.models || data.models),
+              empty: 'No model usage yet.',
+              view: modelView,
+              onView: next => { setModelView(next); saveView('hermes.activity.models', next) },
+              nameLabel: 'Model'
+            }),
+            jsx(Breakdown, {
+              title: 'Where you used Hermes',
+              rows: sourceRows(span.sources || data.sources),
+              empty: 'No sessions yet.',
+              view: placeView,
+              onView: next => { setPlaceView(next); saveView('hermes.activity.places', next) },
+              nameLabel: 'Place'
+            }),
+            data.scope === 'all' ? jsx(Breakdown, {
+              title: 'Agents',
+              rows: profileRows((data.spans ? span.profiles : data.profiles) || []),
+              empty: 'No agent sessions yet.',
+              view: agentView,
+              onView: next => { setAgentView(next); saveView('hermes.cadence.agents', next) },
+              nameLabel: 'Profile'
+            }) : null
+          ]
+        })
+      ]
+    })
   })
 }
 
