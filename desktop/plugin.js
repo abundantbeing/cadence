@@ -4197,6 +4197,282 @@ function ShareSlide({ c, data, colorway, setColorway, wide }) {
   })
 }
 
+function useStageSize(ref) {
+  const [box, setBox] = useState({ w: 0, h: 0 })
+  useEffect(() => {
+    const node = ref.current
+    if (!node) return undefined
+    const measure = () => setBox({ w: node.clientWidth, h: node.clientHeight })
+    measure()
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  return box
+}
+
+const FIRST_YEAR = 2026
+
+function defaultYear(now = new Date()) {
+  return Math.max(FIRST_YEAR, now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear())
+}
+
+function otherYearOf(year, now = new Date()) {
+  const latest = defaultYear(now)
+  const other = year === latest ? year - 1 : latest
+  return other >= FIRST_YEAR ? other : null
+}
+
+function progressStyle(c, i, current, last, paused) {
+  const base = { background: c.ink }
+  if (i < current || (i === current && current === last)) return { ...base, transform: 'scaleX(1)' }
+  if (i > current) return { ...base, transform: 'scaleX(0)' }
+  return { ...base, animationDuration: `${SLIDE_MS}ms`, animationPlayState: paused ? 'paused' : 'running' }
+}
+
+function AgentMenu({ c, data, agent, setAgent, onClose, onMachines }) {
+  const menuRef = useRef(null)
+  const names = data.available_agents || []
+  useEffect(() => {
+    const items = menuRef.current ? Array.from(menuRef.current.children) : []
+    const target = items.find(item => item.getAttribute('aria-checked') === 'true') || items[0]
+    if (target) target.focus()
+  }, [])
+  const step = (event, by) => {
+    const items = Array.from(menuRef.current.children)
+    const at = items.indexOf(event.target)
+    const next = items[(at + by + items.length) % items.length]
+    if (next) { event.preventDefault(); next.focus() }
+  }
+  const counts = Object.fromEntries((data.agents || []).map(item => [item.name, item.messages]))
+  const choose = next => {
+    onClose()
+    if (next !== agent) setAgent(next)
+  }
+  const row = (value, label, detail) => jsxs('button', {
+    type: 'button',
+    role: 'menuitemradio',
+    'aria-checked': value === agent,
+    style: { background: value === agent ? c.ghost : 'transparent', color: value === agent ? c.accent : c.ink },
+    onClick: () => choose(value),
+    children: [jsx('span', { children: label }), jsx('span', { style: { color: c.soft }, children: detail })]
+  }, value || 'all')
+  return jsxs('div', {
+    ref: menuRef,
+    className: 'hw-menu hw-scroll',
+    role: 'menu',
+    'aria-label': 'Choose an agent',
+    style: { top: 'calc(100% + 6px)', left: 0, background: c.light ? c.bg : c.deep, color: c.ink, border: `1px solid ${c.faint}`, '--hw-thumb': rgba(c.ink, 0.2), '--hw-thumb-hot': c.accent },
+    onKeyDown: event => {
+      if (event.key === 'Escape') { event.stopPropagation(); onClose() }
+      else if (event.key === 'ArrowDown') step(event, 1)
+      else if (event.key === 'ArrowUp') step(event, -1)
+    },
+    children: [
+      row('', 'All agents', `${names.length}`),
+      ...names.map(name => row(name, name, counts[name] != null && !agent ? compact(counts[name]) : '')),
+      jsxs('button', {
+        type: 'button',
+        role: 'menuitem',
+        style: { background: 'transparent', color: c.ink, borderTop: `1px solid ${c.faint}`, marginTop: 4 },
+        onClick: () => { onClose(); onMachines() },
+        children: [jsx('span', { children: 'Combine machines' }), jsx('span', { style: { color: c.soft }, children: (data.machines || []).length ? `${data.machines.length + 1}` : '+' })]
+      }, 'machines')
+    ]
+  })
+}
+
+function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefined, reload = () => undefined }) {
+  const rootRef = useRef(null)
+  const [menu, setMenu] = useState(false)
+  const [machines, setMachines] = useState(false)
+  const stageRef = useRef(null)
+  const box = useStageSize(rootRef)
+  const slides = buildSlides(data)
+  const [index, setIndex] = useState(0)
+  const [paused, setPaused] = useState(() => reducedMotion())
+  const [colorway, setColorwayState] = useState(() => {
+    const stored = readKey(WRAPPED_KEYS.colorway, '')
+    if (COLORWAYS[stored]) return stored
+    return COLORWAYS[data.archetype.colorway] ? data.archetype.colorway : 'blue'
+  })
+  const c = palette(colorway)
+  const last = slides.length - 1
+  const current = Math.min(index, last)
+  const [key, Slide] = slides[current]
+  const setColorway = next => {
+    setColorwayState(next)
+    saveView(WRAPPED_KEYS.colorway, next)
+  }
+  const go = step => setIndex(value => Math.max(0, Math.min(last, value + step)))
+  useEffect(() => {
+    if (stageRef.current && typeof stageRef.current.focus === 'function') stageRef.current.focus({ preventScroll: true })
+  }, [box.w > 0])
+  const onKeyDown = event => {
+    const target = event.target
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+    if (event.key === 'ArrowRight' || event.key === 'PageDown') { event.preventDefault(); go(1) }
+    else if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); go(-1) }
+    else if (event.key === ' ' && target === stageRef.current) { event.preventDefault(); setPaused(value => !value) }
+    else if (event.key === 'Home') { event.preventDefault(); setIndex(0) }
+    else if (event.key === 'End') { event.preventDefault(); setIndex(last) }
+  }
+  const full = box.w > 0 && box.w < 560
+  const pad = full ? 0 : 24
+  const availW = Math.max(0, box.w - pad * 2)
+  const availH = Math.max(0, box.h - pad * 2)
+  let stageW = full ? box.w : Math.min(availW, (availH * 9) / 16)
+  let stageH = full ? box.h : (stageW * 16) / 9
+  if (!full && stageH > availH) {
+    stageH = availH
+    stageW = (stageH * 9) / 16
+  }
+  const wide = key === 'share' && !full && availW >= 900
+  if (wide) {
+    stageW = Math.min(availW, 1180)
+    stageH = Math.min(availH, Math.max(stageH, 640))
+  }
+  const gutter = full ? 0 : (box.w - stageW) / 2
+  const tap = event => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (event.clientX - rect.left < rect.width * 0.32) go(-1)
+    else go(1)
+  }
+  const otherYear = otherYearOf(year)
+  const quiet = { fontSize: 11, padding: '0 8px', color: c.soft }
+  return jsxs('div', {
+    ref: rootRef,
+    className: 'hw-root',
+    'data-full': full ? '1' : '0',
+    style: { background: `radial-gradient(120% 90% at 50% 0%, ${c.bg} 0%, ${c.deep} 70%)` },
+    onKeyDown,
+    children: [
+      jsx('style', { children: WRAPPED_CSS }),
+      box.w ? jsxs('div', {
+        ref: stageRef,
+        className: 'hw-stage',
+        role: 'region',
+        'aria-roledescription': 'story',
+        'aria-label': `Hermes Wrapped ${data.year}, slide ${current + 1} of ${slides.length}`,
+        tabIndex: 0,
+        'data-slide': key,
+        'data-chroma': c.chroma ? '1' : '0',
+        style: {
+          '--u': `${(wide ? (stageH * 9) / 16 : stageW) / 100}px`, width: stageW, height: stageH, transition: 'width .45s cubic-bezier(.2,.8,.2,1)',
+          background: `linear-gradient(160deg, ${c.bg} 0%, ${c.deep} 100%)`, color: c.ink
+        },
+        onClick: key === 'share' ? undefined : tap,
+        children: [
+          jsx(Grain, { c }),
+          jsx('div', { style: { position: 'absolute', inset: 0 }, children: jsx(Slide, { c, data, colorway, setColorway, wide }) }, key === 'share' ? key : `${key}-${colorway}`),
+          jsxs('div', {
+            style: { position: 'absolute', top: 0, left: 0, right: 0, padding: `${u(3)} ${u(4)} 0`, display: 'flex', flexDirection: 'column', gap: u(2), zIndex: 2 },
+            onClick: event => event.stopPropagation(),
+            children: [
+              jsx('div', {
+                style: { display: 'flex', gap: u(0.8) },
+                children: slides.map(([id], i) => jsx('button', {
+                  type: 'button',
+                  'aria-label': `Go to slide ${i + 1}`,
+                  'aria-current': i === current ? 'step' : undefined,
+                  style: { flex: 1, height: 18, padding: 0, border: 0, background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center' },
+                  onClick: () => setIndex(i),
+                  children: jsx('div', {
+                    style: { position: 'relative', height: 3, width: '100%', borderRadius: 99, overflow: 'hidden', background: c.faint },
+                    children: jsx('div', {
+                      className: 'hw-progress',
+                      'data-run': i === current && current < last ? '1' : '0',
+                      style: progressStyle(c, i, current, last, paused),
+                      onAnimationEnd: i === current ? () => go(1) : undefined
+                    }, i === current ? `run-${current}` : 'idle')
+                  })
+                }, id))
+              }),
+              jsxs('div', {
+                style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, color: c.ink },
+                children: [
+                  jsxs('div', {
+                    style: { position: 'relative', minWidth: 0 },
+                    children: [
+                      jsx('button', {
+                        type: 'button',
+                        className: 'hw-btn hw-eyebrow',
+                        'aria-haspopup': 'menu',
+                        'aria-expanded': menu,
+                        'aria-label': `Showing ${pickerLabel(data, agent)}. Change`,
+                        style: { color: c.ink, border: `1px solid ${c.faint}`, padding: '0 10px', gap: 6, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 10.5 },
+                        onClick: () => setMenu(value => !value),
+                        children: `${pickerLabel(data, agent)} ▾`
+                      }),
+                      menu ? jsx(AgentMenu, { c, data, agent, setAgent, onClose: () => setMenu(false), onMachines: () => { setPaused(true); setMachines(true) } }) : null
+                    ]
+                  }),
+                  jsxs('div', {
+                    style: { display: 'flex', alignItems: 'center', gap: 4 },
+                    children: [
+                      otherYear ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', 'aria-label': `Show ${otherYear}`, style: quiet, onClick: () => setYear(otherYear), children: String(otherYear) }) : null,
+                      jsx('button', {
+                        type: 'button',
+                        className: 'hw-btn',
+                        'aria-label': `Colorway ${c.label}, change`,
+                        onClick: () => setColorway(COLORWAY_ORDER[(COLORWAY_ORDER.indexOf(colorway) + 1) % COLORWAY_ORDER.length]),
+                        children: jsx(ColorChip, { option: colorway, width: 24, height: 18, radius: 5, bare: true })
+                      }),
+                      current < last ? jsx('button', {
+                        type: 'button',
+                        className: 'hw-btn hw-mono',
+                        'aria-label': paused ? 'Play' : 'Pause',
+                        style: { fontSize: 13 },
+                        onClick: () => setPaused(value => !value),
+                        children: paused ? '▶' : '❚❚'
+                      }) : null,
+                      current < last ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', style: quiet, onClick: () => setIndex(last), children: 'Share' }) : null,
+                      jsx('button', { type: 'button', className: 'hw-btn', 'aria-label': 'Close Hermes Wrapped', style: { fontSize: 18 }, onClick: () => host.navigate(ROUTE), children: '×' })
+                    ]
+                  })
+                ]
+              })
+            ]
+          }),
+          machines ? jsx(MachinesSheet, { c, data, year, reload, onClose: () => setMachines(false) }) : null,
+          menu ? jsx('div', {
+            'aria-hidden': true,
+            style: { position: 'absolute', inset: 0, zIndex: 1 },
+            onClick: event => { event.stopPropagation(); setMenu(false) }
+          }) : null,
+        ]
+      }) : null,
+      gutter >= SIDE_ARROW.room && current > 0 ? jsx(SideArrow, { c, side: 'left', offset: gutter, onClick: () => go(-1) }) : null,
+      gutter >= SIDE_ARROW.room && current < last ? jsx(SideArrow, { c, side: 'right', offset: gutter, onClick: () => go(1) }) : null
+    ]
+  })
+}
+
+const SIDE_ARROW = { size: 44, room: 72 }
+
+function SideArrow({ c, side, offset, onClick }) {
+  const next = side === 'right'
+  return jsx('button', {
+    type: 'button',
+    className: 'hw-btn hw-side',
+    'aria-label': next ? 'Next slide' : 'Previous slide',
+    style: {
+      position: 'absolute', top: '50%', [side]: (offset - SIDE_ARROW.size) / 2, width: SIDE_ARROW.size, height: SIDE_ARROW.size,
+      marginTop: -SIDE_ARROW.size / 2, borderRadius: 99, padding: 0, justifyContent: 'center',
+      border: `1px solid ${rgba(c.ink, 0.16)}`, background: rgba(c.ink, 0.05), color: c.ink, '--hw-side-hot': c.accent
+    },
+    onClick,
+    children: jsx('svg', {
+      viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      children: jsx('path', { d: next ? 'M6 3l5 5-5 5' : 'M10 3 5 8l5 5' })
+    })
+  })
+}
+
 const _harness =
   typeof process !== 'undefined' &&
   process.env &&
