@@ -678,6 +678,219 @@ def wrapped(
     return report
 
 
+def machines_dir() -> Optional[Path]:
+    try:
+        return board.db_path().parent / "cadence" / "wrapped-machines"
+    except Exception:
+        return None
+
+
+def machine_id() -> str:
+    try:
+        home = str(board.db_path().parent.resolve())
+    except Exception:
+        home = ""
+    return hashlib.sha256(f"{socket.gethostname()}|{home}".encode()).hexdigest()[:16]
+
+
+def _clean_name(raw: Any) -> str:
+    name = str(raw or "").strip()
+    if not _MACHINE_NAME.match(name):
+        raise board.ActivityError("machine names use letters, numbers, spaces, dots, dashes or underscores, up to 40")
+    return name
+
+
+def export_machine(
+    *,
+    year: Optional[int] = None,
+    name: Optional[str] = None,
+    stores: Optional[list[tuple[str, Path]]] = None,
+    today: Optional[date] = None,
+) -> dict[str, Any]:
+    today = today or date.today()
+    label = _clean_name(name or socket.gethostname().split(".")[0] or "machine")
+    tally, _scope, _found = _collect(year, None, "all", None, stores, today)
+    return {
+        "kind": MACHINE_KIND,
+        "version": MACHINE_VERSION,
+        "machine": label,
+        "machine_id": machine_id(),
+        "year": tally.year,
+        "generated_on": today.isoformat(),
+        "plugin_version": board.PLUGIN_VERSION,
+        "counts": {key: int(_machine_count(tally, key)) for key in _MACHINE_COUNTS},
+        "tokens": int(tally.tokens),
+        "daily": list(tally.daily),
+        "hourly": list(tally.hourly),
+        "weekday": list(tally.weekday),
+        "monthly": list(tally.monthly),
+        "mad_daily": [tally.mad_days.get((tally.start + timedelta(days=index)).isoformat(), 0) for index in range(len(tally.daily))],
+        "models": [[model, provider, int(tokens)] for (model, provider), tokens in tally.models.most_common(40)],
+        **{field: dict(getattr(tally, field).most_common(limit)) for field, limit in _MACHINE_TABLES.items()},
+        "agents": [
+            {key: entry[key] for key in ("name", "messages", "sessions", "active_days", "tokens", "tool_calls", "pushes", "commits", "mad", "top_model")}
+            for entry in tally.agents
+        ],
+    }
+
+
+def _machine_count(tally: _Tally, key: str) -> int:
+    if key == "sessions":
+        return len(tally.sessions) + tally.extra_sessions
+    return getattr(tally, key)
+
+
+def _whole(value: Any, cap: int = 10**12) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > cap:
+        raise ValueError("bad count")
+    return value
+
+
+def _series(value: Any, length: int) -> list[int]:
+    if not isinstance(value, list) or len(value) != length:
+        raise ValueError("bad series")
+    return [_whole(item) for item in value]
+
+
+def _table(value: Any, limit: int) -> dict[str, int]:
+    if not isinstance(value, dict) or len(value) > limit:
+        raise ValueError("bad table")
+    return {str(key)[:64]: _whole(count) for key, count in value.items()}
+
+
+def _parse_machine(payload: Any, year: int) -> dict[str, Any]:
+    if not isinstance(payload, dict) or payload.get("kind") != MACHINE_KIND:
+        raise ValueError("not a Hermes Wrapped machine file")
+    if payload.get("version") != MACHINE_VERSION:
+        raise ValueError("made by a different Cadence version")
+    if payload.get("year") != year:
+        raise ValueError(f"covers {payload.get('year')}, not {year}")
+    span = (date(year + 1, 1, 1) - date(year, 1, 1)).days
+    counts = payload.get("counts")
+    if not isinstance(counts, dict):
+        raise ValueError("missing counts")
+    models = payload.get("models")
+    if not isinstance(models, list) or len(models) > 40:
+        raise ValueError("bad models")
+    agents = payload.get("agents")
+    if not isinstance(agents, list) or len(agents) > 64:
+        raise ValueError("bad agents")
+    return {
+        "machine": _clean_name(payload.get("machine")),
+        "machine_id": str(payload.get("machine_id") or "")[:32],
+        "generated_on": str(payload.get("generated_on") or "")[:10],
+        "counts": {key: _whole(counts.get(key, 0)) for key in _MACHINE_COUNTS},
+        "tokens": _whole(payload.get("tokens", 0), 10**15),
+        "daily": _series(payload.get("daily"), span),
+        "hourly": _series(payload.get("hourly"), 24),
+        "weekday": _series(payload.get("weekday"), 7),
+        "monthly": _series(payload.get("monthly"), 12),
+        "mad_daily": _series(payload.get("mad_daily"), span),
+        "models": [(str(model)[:80], str(provider)[:40], _whole(tokens, 10**15)) for model, provider, tokens in models],
+        **{field: _table(payload.get(field, {}), limit) for field, limit in _MACHINE_TABLES.items()},
+        "agents": [
+            {
+                "name": re.sub(r"[^A-Za-z0-9._-]+", "-", str(entry.get("name") or ""))[:40] or "default",
+                **{key: _whole(entry.get(key, 0), 10**15) for key in ("messages", "sessions", "active_days", "tokens", "tool_calls", "pushes", "commits", "mad")},
+                "top_model": str(entry.get("top_model") or "")[:80] or None,
+            }
+            for entry in agents
+            if isinstance(entry, dict)
+        ],
+    }
+
+
+def _fold(tally: _Tally, machine: dict[str, Any]) -> None:
+    counts = machine["counts"]
+    for key in ("messages", "user_messages", "assistant_messages", "words", "questions", "commands", "rewinds", "subagent_sessions", "previous_messages"):
+        setattr(tally, key, getattr(tally, key) + counts[key])
+    tally.extra_sessions += counts["sessions"]
+    tally.longest_message = max(tally.longest_message, counts["longest_message"])
+    tally.tokens += machine["tokens"]
+    for field in ("hourly", "weekday", "monthly"):
+        target = getattr(tally, field)
+        for index, value in enumerate(machine[field]):
+            target[index] += value
+    for index, value in enumerate(machine["daily"]):
+        tally.daily[index] += value
+        if value:
+            tally.streak_days.add((tally.start + timedelta(days=index)).isoformat())
+    for index, value in enumerate(machine["mad_daily"]):
+        if value:
+            tally.mad_days[(tally.start + timedelta(days=index)).isoformat()] += value
+    for model, provider, tokens in machine["models"]:
+        tally.models[(model, provider)] += tokens
+    for field in _MACHINE_TABLES:
+        getattr(tally, field).update(machine[field])
+    for entry in machine["agents"]:
+        tally.agents.append({**entry, "name": f"{entry['name']}@{machine['machine']}"})
+
+
+def _fold_machines(tally: _Tally, folder: Path) -> None:
+    if not folder.is_dir():
+        return
+    here = machine_id()
+    seen: set[str] = set()
+    for file in sorted(folder.glob("*.json"))[:MACHINE_LIMIT]:
+        try:
+            if file.stat().st_size > MACHINE_FILE_LIMIT:
+                raise ValueError("file is too large")
+            payload = json.loads(file.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and payload.get("kind") == MACHINE_KIND and payload.get("year") != tally.year:
+                continue
+            machine = _parse_machine(payload, tally.year)
+            if machine["machine_id"] and machine["machine_id"] == here:
+                raise ValueError("this is this machine")
+            if machine["machine"] in seen:
+                raise ValueError("another file has this machine name")
+        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+            tally.machines_skipped.append({"file": file.name, "reason": str(exc)})
+            continue
+        seen.add(machine["machine"])
+        _fold(tally, machine)
+        tally.machines.append({
+            "name": machine["machine"],
+            "messages": machine["counts"]["messages"],
+            "generated_on": machine["generated_on"],
+        })
+
+
+def _machine_file(folder: Path, name: str) -> Path:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.") or "machine"
+    return folder / f"{slug}.json"
+
+
+def add_machine(payload: Any, *, folder: Optional[Path] = None, today: Optional[date] = None) -> dict[str, Any]:
+    folder = folder if folder is not None else machines_dir()
+    if folder is None:
+        raise board.ActivityError("could not find the Hermes home folder")
+    year = payload.get("year") if isinstance(payload, dict) else None
+    if not isinstance(year, int):
+        raise board.ActivityError("not a Hermes Wrapped machine file")
+    try:
+        machine = _parse_machine(payload, year)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise board.ActivityError(f"could not add that machine: {exc}") from None
+    if machine["machine_id"] and machine["machine_id"] == machine_id():
+        raise board.ActivityError("that file came from this machine, which is already counted")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = _machine_file(folder, f"{machine['machine']}-{year}")
+    target.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    return {"added": machine["machine"], "year": year, "messages": machine["counts"]["messages"]}
+
+
+def remove_machine(name: str, *, year: int, folder: Optional[Path] = None) -> dict[str, Any]:
+    folder = folder if folder is not None else machines_dir()
+    label = _clean_name(name)
+    if folder is None:
+        raise board.ActivityError("could not find the Hermes home folder")
+    target = _machine_file(folder, f"{label}-{year}")
+    if not target.is_file():
+        raise board.ActivityError(f"no machine named {label!r} for {year}")
+    target.unlink()
+    return {"removed": label, "year": year}
+
+
 def _agents(tally: _Tally) -> list[dict[str, Any]]:
     total = tally.messages or 1
     ranked = sorted(tally.agents, key=lambda item: (-item["messages"], item["name"]))
