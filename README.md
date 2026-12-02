@@ -34,9 +34,42 @@ plugins:
 
 The page also has an All profiles and This profile switch. In the all view, each profile's `state.db` is opened read-only and copied into memory for that one report, and an Agents panel shows sessions and tokens by profile. The command takes `--scope all` or `--scope profile` too.
 
+## Hermes Wrapped
+
+Your year with Hermes Agent as a story you tap through, then share. Open it from the sidebar, the command palette (Open Hermes Wrapped), or the Hermes Wrapped button on the Cadence page.
+
+![Hermes Wrapped slides: your archetype, your sigil, your ascent and how you talked to Hermes](assets/wrapped-slides.jpg)
+
+- Messages, your busiest month and day, the hours you keep, streaks, models and tools
+- GitHub pushes, commits and pull requests your agents shipped
+- How often you thanked Hermes and how often you lost your cool, side by side, with the words you reached for most ("thank you", "what are you doing")
+- Every agent profile counted together, with a pantheon of agents and their badges. Tap the name at the top to see one agent alone
+- An archetype, your ascent from Mortal to Messenger of the Gods, and a sigil drawn from your own numbers
+- A share studio with bento and poster cards for X, LinkedIn, square, Instagram post and Instagram story, in ten colors. Every card is signed CADENCE · WRAPPED 2026 along the bottom
+- Save video: the whole story as a video with its own soundtrack and transitions, picked to fit your archetype
+
+![Hermes Wrapped share cards: a story poster, an X bento card and an X poster, each signed CADENCE · WRAPPED 2026](assets/wrapped-cards.jpg)
+
+Tap the right side of the story to go on and the left side to go back, or use the arrows beside it and your arrow keys. It fits Hermes Desktop in the classic and the new design, the web app, and phones.
+
+Cards and videos are made on the device. Chat titles and project names never go on a card or in a video. Phrases are counted on the device too, and strong words are masked (f**k).
+
+### Combine machines
+
+Hermes on a laptop and a VPS? Count both in one Wrapped. Choose Combine machines in the agent menu: machines you have connected in Hermes can be added with one press. To add one by hand:
+
+```sh
+# on the other machine
+hermes cadence wrapped --export --year 2026 > hermes-2026.json
+# on this machine
+hermes cadence wrapped --add hermes-2026.json
+```
+
+Only totals travel: counts by day, hour and month, models, tools and agent names. No chat text, titles or project names. Added machines live in `cadence/wrapped-machines` under your Hermes home, and `--remove NAME` stops counting one.
+
 ## Privacy
 
-Cadence reads the selected profile's `state.db` in SQLite read-only mode, or every profile's when the scope is `all`. The desktop page asks Hermes to run `cadence summary` through the local `cli.exec` route. Nothing is uploaded. There are no network calls, no secrets, and no telemetry.
+Cadence reads the selected profile's `state.db` in SQLite read-only mode, or every profile's when the scope is `all`. The desktop page asks Hermes to run `cadence summary` and `cadence wrapped` through the local `cli.exec` route. Combine machines asks Hermes to run `cadence wrapped --export` on a machine you have already connected, over that connection. Nothing is uploaded. There are no network calls, no secrets, and no telemetry.
 
 ## Install
 
@@ -55,6 +88,8 @@ Then turn on the Cadence desktop page in Settings, then Plugins. It appears in t
 hermes cadence summary --json
 hermes cadence summary --scope all --json
 hermes cadence day 2026-01-15 --json
+hermes cadence wrapped --year 2026 --json
+hermes cadence wrapped --agent scout --json
 ```
 
 `/cadence` in a Hermes session prints the current streak.
