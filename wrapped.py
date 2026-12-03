@@ -5,6 +5,7 @@ import json
 import math
 import re
 import socket
+import time
 from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import date, datetime, timedelta
@@ -35,6 +36,12 @@ _MACHINE_COUNTS = (
 _MACHINE_TABLES = {"tools": 80, "shipping": 20, "mood": 20, "emoji": 24, "platforms": 20}
 WORD_CAP_PER_MESSAGE = 2_000
 MOOD_SAMPLE_CHARS = 4_000
+CACHE_KIND = "hermes-wrapped-cache"
+CACHE_VERSION = 1
+CHECKPOINT_SECONDS = 4.0
+TEXT_STEP = 400
+_TEXT_COUNTS = ("user_messages", "assistant_messages", "words", "questions", "commands")
+_TEXT_TABLES = ("mood", "emoji", "mad_days", "tools", "shipping")
 STRETCH_GAP_SECONDS = board.STRETCH_GAP_SECONDS
 SHELL_TOOLS = frozenset({"terminal", "bash", "shell", "run_command", "execute_command", "process"})
 SEARCH_TOOLS = frozenset({"web_search", "x_search", "web_extract", "session_search", "search"})
@@ -261,6 +268,7 @@ class _Tally:
         self.extra_sessions = 0
         self.machines: list[dict[str, Any]] = []
         self.machines_skipped: list[dict[str, str]] = []
+        self.progress = 1.0
 
 
 def _personal_sessions(conn, cols: set[str]) -> dict[str, dict[str, Any]]:
@@ -298,52 +306,219 @@ def _usage(conn, usage_cols: set[str]) -> dict[str, list[tuple[str, str, float]]
     return found
 
 
-def _read_store(tally: _Tally, path: Path, prefix: str) -> None:
+class _Clock:
+    def __init__(self, budget: Optional[float]) -> None:
+        self.deadline = None if budget is None else time.monotonic() + max(float(budget), 1.0)
+
+    def out(self) -> bool:
+        return self.deadline is not None and time.monotonic() >= self.deadline
+
+
+def cache_dir() -> Optional[Path]:
+    try:
+        return board.db_path().parent / "cadence" / "wrapped-cache"
+    except Exception:
+        return None
+
+
+def _cache_file(folder: Path, path: Path, year: int) -> Path:
+    key = hashlib.sha1(f"{path.resolve()}|{year}".encode("utf-8")).hexdigest()[:20]
+    return folder / f"{key}.json"
+
+
+def _blank_state(path: Path, year: int) -> dict[str, Any]:
+    return {
+        "kind": CACHE_KIND, "version": CACHE_VERSION, "path": str(path.resolve()), "year": year,
+        "start": None, "rowid": 0, "calls": 0, "longest": 0, "summaries": [],
+        "phrases": {"mad": {}, "thanks": {}},
+        **{key: 0 for key in _TEXT_COUNTS}, **{key: {} for key in _TEXT_TABLES},
+    }
+
+
+def _load_state(folder: Optional[Path], path: Path, year: int, top: int) -> dict[str, Any]:
+    blank = _blank_state(path, year)
+    if folder is None:
+        return blank
+    try:
+        state = json.loads(_cache_file(folder, path, year).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return blank
+    if (
+        not isinstance(state, dict) or state.get("kind") != CACHE_KIND or state.get("version") != CACHE_VERSION
+        or state.get("path") != blank["path"] or state.get("year") != year
+        or not isinstance(state.get("rowid"), int) or state["rowid"] > top
+    ):
+        return blank
+    return state
+
+
+def _save_state(folder: Optional[Path], path: Path, year: int, state: dict[str, Any]) -> None:
+    if folder is None:
+        return
+    target = _cache_file(folder, path, year)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        scratch = target.with_suffix(".tmp")
+        scratch.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
+        scratch.replace(target)
+    except OSError:
+        pass
+
+
+def _part_from(state: dict[str, Any], year: int) -> _Tally:
+    part = _Tally(year)
+    for key in _TEXT_COUNTS:
+        setattr(part, key, int(state.get(key) or 0))
+    part.longest_message = int(state.get("longest") or 0)
+    for key in _TEXT_TABLES:
+        getattr(part, key).update(state.get(key) or {})
+    for key in ("mad", "thanks"):
+        part.phrases[key].update((state.get("phrases") or {}).get(key) or {})
+    return part
+
+
+def _part_into(state: dict[str, Any], part: _Tally) -> None:
+    for key in _TEXT_COUNTS:
+        state[key] = getattr(part, key)
+    state["longest"] = part.longest_message
+    for key in _TEXT_TABLES:
+        state[key] = dict(getattr(part, key))
+    state["phrases"] = {key: dict(part.phrases[key]) for key in ("mad", "thanks")}
+
+
+def _merge_text(tally: _Tally, part: _Tally) -> None:
+    for key in _TEXT_COUNTS:
+        setattr(tally, key, getattr(tally, key) + getattr(part, key))
+    tally.longest_message = max(tally.longest_message, part.longest_message)
+    for key in _TEXT_TABLES:
+        getattr(tally, key).update(getattr(part, key))
+    for key in ("mad", "thanks"):
+        tally.phrases[key].update(part.phrases[key])
+
+
+def _timeline_index(conn) -> Optional[str]:
+    try:
+        for row in conn.execute("PRAGMA index_list(messages)"):
+            name = row[1]
+            if len(row) > 4 and row[4]:
+                continue
+            columns = [info[2] for info in conn.execute(f"PRAGMA index_info({json.dumps(name)})")]
+            if columns[:2] == ["session_id", "timestamp"]:
+                return name
+    except Exception:
+        return None
+    return None
+
+
+def _read_text(conn, tally: _Tally, path: Path, message_cols: set[str], personal, clock: _Clock,
+               folder: Optional[Path], timeline: str) -> tuple[dict[str, Any], float]:
+    start, end = _year_bounds(tally.year)
+    top = conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM messages").fetchone()[0]
+    state = _load_state(folder, path, tally.year, top)
+    if state["start"] is None:
+        first = conn.execute(
+            f"SELECT MIN(rowid) FROM messages {timeline} WHERE {_range_sql('timestamp')}", _range_params(start, end)
+        ).fetchone()[0]
+        state["start"] = int(first) if first is not None else top + 1
+        state["rowid"] = max(state["rowid"], state["start"] - 1)
+    span = max(top - state["start"] + 1, 1)
+    if "role" not in message_cols or state["rowid"] >= top:
+        state["rowid"] = max(state["rowid"], top)
+        _save_state(folder, path, tally.year, state)
+        return state, 1.0
+    part = _part_from(state, tally.year)
+    calls = int(state.get("calls") or 0)
+    content = "CASE WHEN role = 'user' THEN content END" if "content" in message_cols else "NULL"
+    tool_calls = "CASE WHEN role = 'assistant' THEN tool_calls END" if "tool_calls" in message_cols else "NULL"
+    summary = "COALESCE(_compressed_summary, 0)" if "_compressed_summary" in message_cols else "0"
+    cursor = conn.execute(
+        f"""SELECT rowid AS rid, session_id, role, {content} AS content, {tool_calls} AS tool_calls,
+                   timestamp, {summary} AS summary
+            FROM messages
+            WHERE rowid > ? AND role IN ('user', 'assistant') AND {_range_sql('timestamp')}
+            ORDER BY rowid""",
+        (state["rowid"], *_range_params(start, end)),
+    )
+    saved = time.monotonic()
+    done = state["rowid"]
+    finished = True
+    for count, row in enumerate(cursor, 1):
+        done = row["rid"]
+        ts = _seconds(row["timestamp"])
+        if row["session_id"] in personal and ts is not None and start <= ts < end:
+            if row["summary"]:
+                state["summaries"].append(done)
+            elif row["role"] == "user":
+                part.user_messages += 1
+                _read_user_text(part, row["content"], datetime.fromtimestamp(ts).date().isoformat())
+            else:
+                part.assistant_messages += 1
+                for name, arguments in _tool_calls(row["tool_calls"]):
+                    calls += 1
+                    part.tools[name] += 1
+                    if name in SHELL_TOOLS:
+                        _read_command(part, _command_text(arguments))
+        if count % TEXT_STEP == 0:
+            if clock.out():
+                finished = False
+                break
+            if time.monotonic() - saved >= CHECKPOINT_SECONDS:
+                state["rowid"], state["calls"] = done, calls
+                _part_into(state, part)
+                _save_state(folder, path, tally.year, state)
+                saved = time.monotonic()
+    state["rowid"] = done if not finished else max(done, top)
+    state["calls"] = calls
+    _part_into(state, part)
+    _save_state(folder, path, tally.year, state)
+    if not finished:
+        return state, min((done - state["start"] + 1) / span, 0.99)
+    return state, 1.0
+
+
+def _read_store(tally: _Tally, path: Path, prefix: str, clock: Optional[_Clock] = None,
+                folder: Optional[Path] = None) -> float:
+    clock = clock if clock is not None and folder is not None else _Clock(None)
     conn = board._connect(path)
     with closing(conn):
         session_cols = board._columns(conn, "sessions")
         message_cols = board._columns(conn, "messages")
         if not {"id", "source"} <= session_cols or not {"session_id", "timestamp"} <= message_cols:
-            return
-        usage_cols = board._columns(conn, "session_model_usage") if board._table(conn, "session_model_usage") else set()
+            return 1.0
         personal = _personal_sessions(conn, session_cols)
+        index = _timeline_index(conn)
+        timeline = f"INDEXED BY {index}" if index else ""
+        state, progress = _read_text(conn, tally, path, message_cols, personal, clock, folder, timeline)
+        if progress < 1.0:
+            return progress
+        usage_cols = board._columns(conn, "session_model_usage") if board._table(conn, "session_model_usage") else set()
         usage = _usage(conn, usage_cols)
         start, end = _year_bounds(tally.year)
         prev_start, _prev_end = _year_bounds(tally.year - 1)
-        summary_filter = "AND COALESCE(_compressed_summary, 0) = 0" if "_compressed_summary" in message_cols else ""
+        summaries = set(state["summaries"])
         totals = Counter()
         for row in conn.execute("SELECT session_id, COUNT(*) AS n FROM messages GROUP BY session_id"):
             totals[row["session_id"]] = row["n"]
-        for row in conn.execute(
-            f"SELECT session_id FROM messages WHERE {_range_sql('timestamp')} {summary_filter}",
-            _range_params(prev_start, start),
-        ):
-            if row["session_id"] in personal:
-                tally.previous_messages += 1
-        role = "role" if "role" in message_cols else "NULL"
-        content = "CASE WHEN role = 'user' THEN content END" if {"role", "content"} <= message_cols else "NULL"
-        calls = "CASE WHEN role = 'assistant' THEN tool_calls END" if {"role", "tool_calls"} <= message_cols else "NULL"
-        tool_name = "tool_name" if "tool_name" in message_cols else "NULL"
+        order = "" if index else "ORDER BY session_id, timestamp"
         cursor = conn.execute(
-            f"""SELECT session_id, {role} AS role, timestamp, {content} AS content,
-                       {calls} AS tool_calls, {tool_name} AS tool_name
-                FROM messages
-                WHERE {_range_sql('timestamp')} {summary_filter}
-                ORDER BY session_id, timestamp""",
-            _range_params(start, end),
+            f"""SELECT rowid AS rid, session_id, timestamp FROM messages {timeline}
+                WHERE {_range_sql('timestamp')} {order}""",
+            _range_params(prev_start, end),
         )
         in_year: Counter[str] = Counter()
-        tool_rows: Counter[str] = Counter()
-        assistant_calls = 0
         current: Optional[str] = None
         cluster_start = cluster_end = None
         for row in cursor:
             sid = row["session_id"]
             info = personal.get(sid)
-            if info is None:
+            if info is None or row["rid"] in summaries:
                 continue
             ts = _seconds(row["timestamp"])
-            if ts is None or ts < start or ts >= end:
+            if ts is None or ts >= end:
+                continue
+            if ts < start:
+                if ts >= prev_start:
+                    tally.previous_messages += 1
                 continue
             if sid != current:
                 _close_cluster(tally, current, cluster_start, cluster_end, personal, prefix)
@@ -369,22 +544,18 @@ def _read_store(tally: _Tally, path: Path, prefix: str) -> None:
                 tally.first = (ts, title)
             if tally.last is None or ts > tally.last[0]:
                 tally.last = (ts, title)
-            kind = row["role"]
-            if kind == "user":
-                tally.user_messages += 1
-                _read_user_text(tally, row["content"], day_iso)
-            elif kind == "assistant":
-                tally.assistant_messages += 1
-                for name, arguments in _tool_calls(row["tool_calls"]):
-                    assistant_calls += 1
-                    tally.tools[name] += 1
-                    if name in SHELL_TOOLS:
-                        _read_command(tally, _command_text(arguments))
-            elif kind == "tool" and row["tool_name"]:
-                tool_rows[row["tool_name"]] += 1
         _close_cluster(tally, current, cluster_start, cluster_end, personal, prefix)
-        if not assistant_calls:
-            tally.tools.update(tool_rows)
+        _merge_text(tally, _part_from(state, tally.year))
+        if not state.get("calls") and "tool_name" in message_cols and "role" in message_cols:
+            summary_filter = "AND COALESCE(_compressed_summary, 0) = 0" if "_compressed_summary" in message_cols else ""
+            for row in conn.execute(
+                f"""SELECT session_id, tool_name, timestamp FROM messages
+                    WHERE role = 'tool' AND tool_name IS NOT NULL AND {_range_sql('timestamp')} {summary_filter}""",
+                _range_params(start, end),
+            ):
+                ts = _seconds(row["timestamp"])
+                if row["session_id"] in personal and ts is not None and start <= ts < end:
+                    tally.tools[row["tool_name"]] += 1
         for sid, count in in_year.items():
             info = personal[sid]
             key = f"{prefix}{sid}"
@@ -411,6 +582,7 @@ def _read_store(tally: _Tally, path: Path, prefix: str) -> None:
                 tally.rewinds += info["rewind_count"]
             if tally.busiest is None or count > tally.busiest["messages"]:
                 tally.busiest = {"messages": count, "title": info["title"] or "", "session_id": key}
+        return 1.0
 
 
 def _close_cluster(tally: _Tally, sid, begin, finish, personal, prefix: str) -> None:
@@ -608,6 +780,8 @@ def _collect(
     agent: Optional[str],
     stores: Optional[list[tuple[str, Path]]],
     today: date,
+    budget: Optional[float] = None,
+    cache: Optional[Path] = None,
 ) -> tuple[_Tally, str, list[tuple[str, Path]]]:
     year = year or today.year
     if year < FIRST_YEAR:
@@ -639,12 +813,14 @@ def _collect(
         if not targets:
             raise board.ActivityError("no profile session stores found")
     tally = _Tally(year)
+    clock = _Clock(budget)
+    progress: list[float] = []
     for name, target in targets:
         prefix = f"{name}/" if chosen_scope == "all" else ""
         before = _snapshot(tally)
         tally.store_days = set()
         try:
-            _read_store(tally, Path(target), prefix)
+            progress.append(_read_store(tally, Path(target), prefix, clock, cache))
         except board.ActivityError:
             if chosen_scope != "all":
                 raise
@@ -656,6 +832,8 @@ def _collect(
         if chosen_scope != "profile":
             tally.profiles.append(name)
             tally.agents.append(_agent_entry(tally, name, before))
+    if progress and min(progress) < 1.0:
+        tally.progress = sum(progress) / len(progress)
     return tally, chosen_scope, found
 
 
@@ -668,9 +846,15 @@ def wrapped(
     stores: Optional[list[tuple[str, Path]]] = None,
     today: Optional[date] = None,
     machines: Optional[Path] = None,
+    budget: Optional[float] = None,
+    cache: Optional[Path] = None,
 ) -> dict[str, Any]:
     today = today or date.today()
-    tally, chosen_scope, found = _collect(year, path, scope, agent, stores, today)
+    if cache is None and path is None:
+        cache = cache_dir()
+    tally, chosen_scope, found = _collect(year, path, scope, agent, stores, today, budget, cache)
+    if tally.progress < 1.0:
+        return _pending(tally)
     if chosen_scope == "all" and path is None:
         folder = machines if machines is not None else machines_dir()
         if folder is not None:
@@ -704,16 +888,31 @@ def _clean_name(raw: Any) -> str:
     return name
 
 
+def _pending(tally: _Tally) -> dict[str, Any]:
+    return {
+        "pending": True,
+        "progress": round(min(max(tally.progress, 0.0), 0.99), 3),
+        "year": tally.year,
+        "plugin_version": board.PLUGIN_VERSION,
+    }
+
+
 def export_machine(
     *,
     year: Optional[int] = None,
     name: Optional[str] = None,
     stores: Optional[list[tuple[str, Path]]] = None,
     today: Optional[date] = None,
+    budget: Optional[float] = None,
+    cache: Optional[Path] = None,
 ) -> dict[str, Any]:
     today = today or date.today()
     label = _clean_name(name or socket.gethostname().split(".")[0] or "machine")
-    tally, _scope, _found = _collect(year, None, "all", None, stores, today)
+    if cache is None and stores is None:
+        cache = cache_dir()
+    tally, _scope, _found = _collect(year, None, "all", None, stores, today, budget, cache)
+    if tally.progress < 1.0:
+        return _pending(tally)
     return {
         "kind": MACHINE_KIND,
         "version": MACHINE_VERSION,
