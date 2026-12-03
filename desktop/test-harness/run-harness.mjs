@@ -397,10 +397,10 @@ class FakeAudioContext {
     audioLog.contexts.push(this)
   }
   param() {
-    return { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime: (v) => this.calls.push(['ramp', v]), cancelScheduledValues() {} }
+    return { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime: (v) => this.calls.push(['ramp', v]), cancelScheduledValues() {} }
   }
   node() {
-    return { type: '', buffer: null, frequency: this.param(), gain: this.param(), threshold: this.param(), ratio: this.param(), Q: this.param(), detune: this.param(), delayTime: this.param(), pan: this.param(), connect() {}, disconnect() {}, start: () => { audioLog.starts += 1 }, stop() {} }
+    return { type: '', buffer: null, frequency: this.param(), gain: this.param(), threshold: this.param(), ratio: this.param(), Q: this.param(), detune: this.param(), delayTime: this.param(), pan: this.param(), playbackRate: this.param(), knee: this.param(), attack: this.param(), release: this.param(), connect() {}, disconnect() {}, start: () => { audioLog.starts += 1 }, stop() {} }
   }
   createGain() { return this.node() }
   createOscillator() { return this.node() }
@@ -411,6 +411,14 @@ class FakeAudioContext {
   createDelay() { return this.node() }
   createStereoPanner() { return this.node() }
   createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) } }
+  decodeAudioData(bytes, done) {
+    audioLog.decoded = (audioLog.decoded || 0) + 1
+    const data = new Float32Array(800)
+    data[40] = 0.8
+    const buffer = { duration: 0.1, sampleRate: 8000, length: 800, getChannelData: () => data }
+    setTimeout(() => done(buffer), 0)
+    return Promise.resolve(buffer)
+  }
   resume() { this.calls.push(['resume']); this.state = 'running'; return Promise.resolve() }
   suspend() { this.calls.push(['suspend']); this.state = 'suspended'; return Promise.resolve() }
   close() { this.calls.push(['close']); this.state = 'closed'; return Promise.resolve() }
@@ -427,7 +435,7 @@ assert(soundButton() && soundButton().getAttribute('aria-pressed') === 'true', '
 assert(soundButton().getAttribute('aria-label') === 'Sound on, mute', 'the sound button says it mutes')
 assert(audioLog.contexts.length === 1, 'the soundtrack starts as the story opens, with no tap needed')
 const live = audioLog.contexts[0]
-assert(live.calls.some(([name]) => name === 'resume') && audioLog.starts > 0, 'the soundtrack schedules notes the moment it starts')
+await waitFor(() => assert(live.calls.some(([name]) => name === 'resume') && audioLog.decoded > 0 && audioLog.starts > 0, 'the soundtrack decodes its recorded samples and schedules notes the moment it starts'))
 const stage7 = document.querySelector('.hw-stage')
 stage7.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 711, right: 400, bottom: 711 })
 fireEvent.click(stage7, { clientX: 380, clientY: 300 })
@@ -533,14 +541,30 @@ assert(otherYearOf(2027, new Date(2027, 5, 2)) === 2026 && otherYearOf(2026, new
 assert(growth({ year: 2026, totals: { messages: 10, previous_year_messages: 4 } }) === null, 'the launch year has nothing to compare against')
 
 // --- Test 11: agents, sigils and badges ---
-const { agentArgs, sigilShape, superlatives, DISPLAY_WOFF2, VIDEO_MOODS, videoPlan, videoSize, pickVideoType, paintVideoFrame } = harness
+const { agentArgs, sigilShape, superlatives, DISPLAY_WOFF2, WRAPPED_SONGS, SONG_PICKS, songSheet, SCORE_SAMPLES, videoPlan, videoSize, pickVideoType, paintVideoFrame } = harness
 const engine = await readFile(join(__dirname, '..', '..', 'wrapped.py'), 'utf8')
 const pyBlock = name => engine.slice(engine.indexOf(`${name} = `), engine.indexOf('\n}', engine.indexOf(`${name} = `)) + 2)
 const archetypeKeys = [...pyBlock('ARCHETYPES').matchAll(/^\s+"(\w+)":/gm)].map(match => match[1])
 const pyColorways = [...engine.match(/^COLORWAYS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map(match => match[1])
 assert(archetypeKeys.length >= 10, 'read the archetypes from wrapped.py')
 assert(JSON.stringify(Object.keys(COLORWAYS).sort()) === JSON.stringify([...pyColorways].sort()), 'JS colorways match wrapped.py')
-for (const key of archetypeKeys) assert(VIDEO_MOODS[key], `video mood for ${key}`)
+for (const key of archetypeKeys) assert(WRAPPED_SONGS[SONG_PICKS[key]], `a default song for ${key}`)
+assert(Object.keys(WRAPPED_SONGS).length === 4, 'Wrapped offers four songs')
+for (const [name, list] of Object.entries(SCORE_SAMPLES)) {
+  for (const [, text] of list) {
+    const head = Buffer.from(text.slice(0, 8), 'base64')
+    assert(head.subarray(0, 3).toString('latin1') === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0), `${name} is an embedded MP3 recording`)
+  }
+}
+for (const [key, song] of Object.entries(WRAPPED_SONGS)) {
+  const sheet = songSheet(song)
+  assert(sheet.bars.length === 16 && sheet.beats === sheet.bars.length * 4, `${key} has one chord per bar and a melody that fills every bar`)
+  assert(song.bpm >= 80 && song.bpm <= 130, `${key} keeps a steady tempo`)
+  for (const [inst, shift] of [...song.voices.intro, ...song.voices.groove]) {
+    const notes = SCORE_SAMPLES[inst].map(([note]) => note)
+    for (const { note } of sheet.line) assert(Math.min(...notes.map(n => Math.abs(n - note - shift))) <= 5, `${key} plays ${inst} within five semitones of a real recording`)
+  }
+}
 assert(JSON.stringify(agentArgs(null)) === '[]', 'all agents passes no agent flag')
 assert(JSON.stringify(agentArgs('scout')) === JSON.stringify(['--agent', 'scout']), 'one agent passes --agent')
 assert(JSON.stringify(sigilShape(wrappedFixture)) === JSON.stringify(sigilShape(wrappedFixture)), 'sigil is deterministic')
@@ -559,7 +583,7 @@ for (const key of archetypeKeys) {
   assert(plan.duration >= 25 && plan.duration <= 60, `${key} runs ${plan.duration.toFixed(1)}s`)
   plan.scenes.forEach((scene, index) => {
     const beats = scene.start / plan.beat
-    assert(Math.abs(beats - Math.round(beats)) < 1e-6, `${key} ${scene.key} starts on a beat`)
+    assert(Math.abs(beats - Math.round(beats)) < 1e-6 && Math.round(beats) % 4 === 0, `${key} ${scene.key} starts on a bar line`)
     if (index) assert(Math.abs(scene.start - (plan.scenes[index - 1].start + plan.scenes[index - 1].length)) < 1e-9, `${key} ${scene.key} follows on`)
     assert(index === 0 ? scene.transition === 'none' : scene.transition !== 'none', `${key} ${scene.key} transition`)
   })
@@ -626,8 +650,8 @@ assert(source.includes("children: pickerLabel(data, agent, true) }),") && /key: 
 assert(!/'aria-label': '(Next|Previous) slide',\s*style: \{ position: 'absolute', (left|right): u\(/.test(source) && source.includes('function SideArrow'), 'slide arrows sit beside the story, never on top of it; phones tap instead')
 assert(!/outlineOffset: [1-9]|\.hw-swatch[^{]*\{[^}]*(translate|outline-offset:[1-9])/.test(source), 'swatch rings stay inside the button, so the scrolling studio never clips them')
 assert(!/hw-feather/.test(source) && !/position: 'sticky'/.test(source), 'the share studio has no panel, blur or pinned bar behind its save buttons, so nothing blocks the slide')
-assert(/quietly\(audio\.resume\(\)\)\s*fade\(0\.[1-4]\)\s*kit\.bloom\(audio\.currentTime/.test(source), 'the music is heard within a breath of starting: a short fade and an opening shimmer, never a slow swell')
-assert(/function scoreBeat[\s\S]{0,1200}?choir\(/.test(source) && /const room = audio\.createConvolver\(\)/.test(source) && /function scoreKit[\s\S]*?drop = \(n, at, level, side\)/.test(source), 'the score is a calm, roomy ambient bed: choir pads and falling digital-rain notes in a reverb, not a busy beat')
+assert(/quietly\(audio\.resume\(\)\)\s*fade\(0\.[1-4]\)\s*const context = audio\s*loadScore\(context\)\.then/.test(source), 'the music is heard within a breath of starting: a short fade, then the first bar as soon as the samples decode, never a slow swell')
+assert(!/createOscillator|createPeriodicWave/.test(source) && /decodeAudioData\(sampleBytes\(text\)/.test(source) && /const room = audio\.createConvolver\(\)/.test(source), 'the score plays recorded instruments embedded in the plugin, in a room reverb, never code-synthesized tones')
 assert(/Save video' \}|children: 'Save video'/.test(source) && /background: c\.deep, flex: 1[^\n]*Save video/.test(source), 'the outlined Save video button has its own solid fill over scrolled content')
 assert(!/className: '[^']*\bflex-col\b[^']*\boverflow-y-auto\b[^']*'|className: '[^']*\boverflow-y-auto\b[^']*\bflex-col\b[^']*'/.test(source), 'a scrolling page keeps its flex column inside the scroller, so cards never shrink to nothing when the page runs long')
 for (const banned of ['querySelector', 'getElementById', 'MutationObserver', 'eval(', 'new Function', 'import(', 'innerHTML', '.prototype.']) {

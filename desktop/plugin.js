@@ -936,7 +936,8 @@ const WRAPPED_KEYS = {
   layout: 'hermes.cadence.wrapped.layout',
   size: 'hermes.cadence.wrapped.size',
   texture: 'hermes.cadence.wrapped.texture',
-  sound: 'hermes.cadence.wrapped.sound'
+  sound: 'hermes.cadence.wrapped.sound',
+  song: 'hermes.cadence.wrapped.song'
 }
 const SLIDE_MS = 6500
 const DISPLAY_FAMILY = 'Hermes Wrapped Display'
@@ -3929,31 +3930,12 @@ function Swatches({ c, value, onChange }) {
   })
 }
 
-const VIDEO_MOODS = {
-  night: { bpm: 92, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'late-night rain' },
-  dawn: { bpm: 108, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'sunrise choir' },
-  shipper: { bpm: 124, root: 48, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'house', lead: 'sawtooth', label: 'deploy-day pulse' },
-  conductor: { bpm: 118, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'arp', lead: 'square', label: 'cathedral choir' },
-  polyglot: { bpm: 112, root: 52, scale: [0, 2, 4, 6, 7, 9, 11], feel: 'arp', lead: 'triangle', label: 'dreamy digital rain' },
-  marathoner: { bpm: 128, root: 43, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'house', lead: 'sawtooth', label: 'long-run pulse' },
-  inventor: { bpm: 120, root: 47, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'arp', lead: 'square', label: 'workshop rain' },
-  diplomat: { bpm: 100, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'warm choir' },
-  storm: { bpm: 140, root: 40, scale: [0, 1, 3, 5, 7, 8, 10], feel: 'heavy', lead: 'sawtooth', label: 'thunder choir' },
-  seeker: { bpm: 104, root: 49, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'lofi', lead: 'triangle', label: 'curious rain' },
-  orator: { bpm: 96, root: 46, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'low choir' },
-  teacher: { bpm: 110, root: 48, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'square', label: 'bright rain' }
-}
-
 const VIDEO_TRANSITIONS = ['punch', 'wipe', 'glitch', 'iris']
 
-function videoMood(data) {
-  return VIDEO_MOODS[data.archetype && data.archetype.key] || VIDEO_MOODS.shipper
-}
-
-function videoPlan(data) {
-  const mood = videoMood(data)
-  const beat = 60 / mood.bpm
-  const long = mood.bpm >= 104 ? 8 : 6
+function videoPlan(data, songKey = wrappedSong(data)) {
+  const song = WRAPPED_SONGS[songKey] || WRAPPED_SONGS[defaultSong(data)]
+  const beat = 60 / song.bpm
+  const long = 8
   const quick = 4
   const ship = data.shipping || {}
   const keys = [
@@ -3976,7 +3958,7 @@ function videoPlan(data) {
     at += beats
     return scene
   })
-  return { mood, beat, beats: at, scenes, duration: at * beat + 0.6 }
+  return { song, beat, beats: at, scenes, duration: at * beat + 0.6 }
 }
 
 function ease(p) {
@@ -4739,26 +4721,6 @@ function loadScore(audio) {
   return scoreBank.promise
 }
 
-function midiHz(note) {
-  return 440 * Math.pow(2, (note - 69) / 12)
-}
-
-function noiseBuffer(audio) {
-  const buffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate)
-  const channel = buffer.getChannelData(0)
-  let seed = 7
-  for (let i = 0; i < channel.length; i += 1) {
-    seed = (seed * 16807) % 2147483647
-    channel[i] = (seed / 2147483647) * 2 - 1
-  }
-  return buffer
-}
-
-function scoreChance(b, i) {
-  const x = Math.sin(b * 12.9898 + i * 78.233) * 43758.5453
-  return x - Math.floor(x)
-}
-
 function roomBuffer(audio, seconds) {
   const length = Math.floor(audio.sampleRate * seconds)
   const buffer = audio.createBuffer(2, length, audio.sampleRate)
@@ -4767,217 +4729,368 @@ function roomBuffer(audio, seconds) {
     const channel = buffer.getChannelData(side)
     for (let i = 0; i < length; i += 1) {
       seed = (seed * 16807) % 2147483647
-      channel[i] = ((seed / 2147483647) * 2 - 1) * Math.pow(1 - i / length, 3)
+      channel[i] = ((seed / 2147483647) * 2 - 1) * Math.pow(1 - i / length, 4)
     }
   }
   return buffer
 }
 
-function scoreKit(audio, out, mood) {
-  const noise = noiseBuffer(audio)
+function scoreKit(audio, out, bank) {
   const bus = audio.createGain()
-  bus.gain.value = 0.9
+  bus.gain.value = 1
   const squash = audio.createDynamicsCompressor()
-  squash.threshold.value = -14
-  squash.ratio.value = 4
+  squash.threshold.value = -18
+  squash.knee.value = 10
+  squash.ratio.value = 3
+  squash.attack.value = 0.02
+  squash.release.value = 0.25
   bus.connect(squash)
   squash.connect(out)
   const room = audio.createConvolver()
-  room.buffer = roomBuffer(audio, 3.2)
-  const roomLevel = audio.createGain()
-  roomLevel.gain.value = 0.55
-  room.connect(roomLevel)
-  roomLevel.connect(bus)
-  const echo = audio.createDelay(2)
-  echo.delayTime.value = (60 / mood.bpm) * 0.75
-  const echoBack = audio.createGain()
-  echoBack.gain.value = 0.38
-  echo.connect(echoBack)
-  echoBack.connect(echo)
-  echo.connect(room)
-  const wet = (node, level, delayed) => {
-    const send = audio.createGain()
-    send.gain.value = level
-    node.connect(send)
-    send.connect(delayed ? echo : room)
+  room.buffer = roomBuffer(audio, 2.8)
+  const wet = audio.createGain()
+  wet.gain.value = 0.3
+  room.connect(wet)
+  wet.connect(squash)
+  const nearest = (name, note) => {
+    const items = bank[name] || []
+    let best = items[0]
+    for (const item of items) if (Math.abs(item.note - note) < Math.abs(best.note - note)) best = item
+    return best
   }
-  const envelope = (amp, at, rise, level, length, release) => {
-    amp.gain.setValueAtTime(0.0001, at)
-    amp.gain.exponentialRampToValueAtTime(level, at + rise)
-    amp.gain.setValueAtTime(level, at + Math.max(rise, length - release))
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + length)
+  const voice = (name, note, at, options = {}) => {
+    const item = note == null ? (bank[name] || [])[0] : nearest(name, note)
+    if (!item) return null
+    const rate = note == null ? options.rate || 1 : Math.pow(2, (note - item.note) / 12)
+    const level = options.level == null ? 0.5 : options.level
+    const attack = options.attack || 0.004
+    const offset = item.lead + (options.offset || 0)
+    const natural = Math.max(0.05, (item.buffer.duration - offset) / rate)
+    const length = Math.max(attack, Math.min(options.length || natural, natural))
+    const release = options.length ? Math.max(0.02, Math.min(options.release || 0.3, natural - length)) : 0.02
+    const source = audio.createBufferSource()
+    source.buffer = item.buffer
+    source.playbackRate.value = rate
+    const env = audio.createGain()
+    env.gain.setValueAtTime(0.0001, at)
+    env.gain.linearRampToValueAtTime(level, at + attack)
+    env.gain.setValueAtTime(level, at + length)
+    env.gain.linearRampToValueAtTime(0.0001, at + length + release)
+    source.connect(env)
+    let tail = env
+    if (options.pan && typeof audio.createStereoPanner === 'function') {
+      const pan = audio.createStereoPanner()
+      pan.pan.value = options.pan
+      env.connect(pan)
+      tail = pan
+    }
+    tail.connect(bus)
+    if (options.wet !== 0) {
+      const send = audio.createGain()
+      send.gain.value = options.wet == null ? 0.5 : options.wet
+      tail.connect(send)
+      send.connect(room)
+    }
+    source.start(at, offset)
+    source.stop(at + length + release + 0.05)
+    return source
   }
-  const tone = (type, freq, at, length, level, cutoff) => {
-    const osc = audio.createOscillator()
-    const amp = audio.createGain()
-    const filter = audio.createBiquadFilter()
-    osc.type = type
-    osc.frequency.setValueAtTime(freq, at)
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(cutoff || 4000, at)
-    amp.gain.setValueAtTime(0.0001, at)
-    amp.gain.exponentialRampToValueAtTime(level, at + 0.012)
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + length)
-    osc.connect(filter)
-    filter.connect(amp)
-    amp.connect(bus)
-    osc.start(at)
-    osc.stop(at + length + 0.05)
+  const hold = (name, note, at, length, level, options = {}) => {
+    let t = 0
+    while (t < length - 0.05) {
+      const piece = Math.min(2.2, length - t)
+      const last = t + piece >= length - 0.05
+      voice(name, note, at + t, { ...options, level, offset: t ? 0.7 : 0, attack: t ? 0.5 : options.attack || 0.06, length: piece + (last ? 0 : 0.2), release: last ? options.release || 0.8 : 0.5 })
+      t += piece
+    }
   }
-  const hiss = (at, length, level, type, from, to) => {
-    const src = audio.createBufferSource()
-    const filter = audio.createBiquadFilter()
-    const amp = audio.createGain()
-    src.buffer = noise
-    filter.type = type
-    filter.frequency.setValueAtTime(from, at)
-    if (to) filter.frequency.exponentialRampToValueAtTime(to, at + length)
-    amp.gain.setValueAtTime(0.0001, at)
-    amp.gain.exponentialRampToValueAtTime(level, at + Math.min(0.01, length / 4))
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + length)
-    src.connect(filter)
-    filter.connect(amp)
-    amp.connect(bus)
-    src.start(at)
-    src.stop(at + length + 0.05)
-    return amp
+  const hit = (name, at, level, options = {}) => voice(name, null, at, { ...options, level })
+  const swell = (name, peakAt, level, room) => {
+    const item = (bank[name] || [])[0]
+    if (!item) return
+    const rise = Math.max(0, item.peak - item.lead)
+    const offset = Math.max(0, rise - room)
+    voice(name, null, peakAt - (rise - offset), { level, offset, wet: 0.6 })
   }
-  const choir = (notes, at, length, level, open) => {
-    const amp = audio.createGain()
-    const vowels = [[open ? 780 : 520, 0.9], [open ? 1180 : 880, 0.55], [2600, 0.12]].map(([freq, gain]) => {
-      const filter = audio.createBiquadFilter()
-      const share = audio.createGain()
-      filter.type = 'bandpass'
-      filter.frequency.setValueAtTime(freq, at)
-      filter.Q.value = 5
-      share.gain.value = gain
-      filter.connect(share)
-      share.connect(amp)
-      return filter
-    })
-    const end = at + length + 1.6
-    notes.forEach(n => [-9, 0, 9].forEach(cents => {
-      const osc = audio.createOscillator()
-      osc.type = 'sawtooth'
-      osc.frequency.setValueAtTime(midiHz(n), at)
-      osc.detune.setValueAtTime(cents, at)
-      vowels.forEach(filter => osc.connect(filter))
-      osc.start(at)
-      osc.stop(end + 0.05)
-    }))
-    envelope(amp, at, Math.min(0.5, length * 0.25), level, length + 1.6, 1.8)
-    amp.connect(bus)
-    wet(amp, 0.9)
+  const timpani = (note, at, level) => voice('timpani', 33 + ((((note - 33) % 12) + 12) % 12), at, { level, wet: 0.45 })
+  const roll = (at, length, level) => voice('roll', null, at, { level, length, attack: length * 0.9, release: 0.05, wet: 0.35 })
+  const impact = (at, tonic) => {
+    hit('crash', at, 0.5, { wet: 0.5 })
+    hit('bassdrum', at, 0.8, { wet: 0.4 })
+    hit('gong', at, 0.28, { wet: 0.6 })
+    timpani(tonic, at, 0.7)
   }
-  const drop = (n, at, level, side) => {
-    const osc = audio.createOscillator()
-    const amp = audio.createGain()
-    const pan = audio.createStereoPanner()
-    osc.type = 'sine'
-    osc.frequency.setValueAtTime(midiHz(n), at)
-    amp.gain.setValueAtTime(0.0001, at)
-    amp.gain.exponentialRampToValueAtTime(level, at + 0.004)
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.7)
-    pan.pan.setValueAtTime(side, at)
-    osc.connect(amp)
-    amp.connect(pan)
-    pan.connect(bus)
-    wet(pan, 0.6, true)
-    osc.start(at)
-    osc.stop(at + 0.75)
+  const lift = (at, tonic, pop) => {
+    hit('crash', at, 0.42, { wet: 0.5 })
+    hit(pop ? 'kick' : 'taiko', at, 0.75, { wet: 0.3 })
+    timpani(tonic, at, 0.5)
   }
-  const thump = (at, level = 0.6) => {
-    const osc = audio.createOscillator()
-    const amp = audio.createGain()
-    osc.frequency.setValueAtTime(mood.feel === 'heavy' ? 110 : 90, at)
-    osc.frequency.exponentialRampToValueAtTime(42, at + 0.22)
-    amp.gain.setValueAtTime(level, at)
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.6)
-    osc.connect(amp)
-    amp.connect(bus)
-    wet(amp, 0.3)
-    osc.start(at)
-    osc.stop(at + 0.65)
-    wet(hiss(at, 0.12, level * 0.25, 'lowpass', 500), 0.4)
-  }
-  const kick = (at, level = 0.9) => thump(at, level)
-  const snare = (at, level = 0.32) => hiss(at, 0.18, level, 'bandpass', 1800)
-  const hat = (at, level = 0.1) => hiss(at, 0.05, level, 'highpass', 7000)
-  const impact = at => {
-    thump(at, 1)
-    wet(hiss(at, 1.4, 0.2, 'lowpass', 2400, 120), 0.7)
-    tone('sine', midiHz(mood.root - 12), at, 1.6, 0.45, 300)
-  }
-  const whoosh = at => wet(hiss(at - 0.25, 0.4, 0.1, 'bandpass', 600, 5000), 0.5)
-  const riser = (at, length) => hiss(at - length, length, 0.14, 'bandpass', 300, 9000)
-  const note = degree => {
-    const octave = Math.floor(degree / mood.scale.length)
-    const step = ((degree % mood.scale.length) + mood.scale.length) % mood.scale.length
-    return mood.root + 12 * octave + mood.scale[step]
-  }
-  const bloom = at => {
-    ;[9, 7, 4, 2, 0, -3].forEach((degree, i) => drop(note(degree) + 24, at + i * 0.06, 0.09 - i * 0.008, i % 2 ? 0.5 : -0.5))
-  }
-  return { bus, tone, hiss, kick, snare, hat, impact, whoosh, riser, note, choir, drop, thump, bloom }
+  return { bus, voice, hold, hit, swell, timpani, roll, impact, lift }
 }
 
-const SCORE_SHAPES = { minor: [0, 5, 3, 6], major: [0, 5, 1, 4] }
-const SCORE_SPAN = 8
-const SCORE_RAIN = [0, 2, 4, 7, 9]
+const SONG_NOTES = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 }
 
-function scoreBeat(kit, mood, b, at, beat, part) {
-  const { tone, hat, note, choir, drop, thump } = kit
-  const shape = mood.scale[2] === 3 ? SCORE_SHAPES.minor : SCORE_SHAPES.major
-  const chord = shape[Math.floor(b / SCORE_SPAN) % shape.length]
-  const pos = b % SCORE_SPAN
-  const drive = mood.feel === 'house' || mood.feel === 'heavy'
-  if (pos === 0) {
-    const voices = [note(chord), note(chord + 2), note(chord + 4)].map(n => n + 12)
-    if (part === 'finale') voices.push(note(chord) + 24)
-    choir(voices, at, beat * SCORE_SPAN, part === 'intro' ? 0.05 : 0.065, part !== 'intro')
-    tone('sine', midiHz(note(chord) - 12), at, beat * SCORE_SPAN, 0.16, 300)
-  }
-  const density = part === 'groove' ? 0.34 : part === 'intro' ? 0.24 : 0.14
-  for (let i = 0; i < 4; i += 1) {
-    if (scoreChance(b, i) >= density) continue
-    const pick = SCORE_RAIN[Math.floor(scoreChance(b, i + 9) * SCORE_RAIN.length)]
-    drop(note(chord + pick) + 24, at + (i * beat) / 4, 0.04 + 0.04 * scoreChance(b, i + 3), scoreChance(b, i + 5) * 1.4 - 0.7)
-  }
-  if (part !== 'groove') return
-  if (drive) {
-    thump(at, 0.55)
-    hat(at + beat / 2, 0.04)
-    tone('sawtooth', midiHz(note(chord)), at, beat * 0.3, 0.045, 900)
-  } else {
-    if (pos % 4 === 0) thump(at, 0.55)
-    if (pos % 4 === 2) thump(at, 0.28)
-    hat(at + beat / 2, 0.025)
-    if (pos % 2 === 0) tone('sawtooth', midiHz(note(chord)), at, beat * 0.35, 0.04, 800)
+function songPitch(name) {
+  const match = /^([A-G][#b]?)(\d)$/.exec(name)
+  return match ? SONG_NOTES[match[1]] + 12 * (Number(match[2]) + 1) : null
+}
+
+function songChord(name) {
+  const match = /^([A-G][#b]?)(m?)$/.exec(name)
+  return { name, root: SONG_NOTES[match[1]], third: match[2] ? 3 : 4 }
+}
+
+function chordTones(chord, floor) {
+  const base = chord.root + 12 * Math.ceil((floor - chord.root) / 12)
+  return [base, base + chord.third, base + 7]
+}
+
+const songSheets = new Map()
+
+function songSheet(song) {
+  if (songSheets.has(song)) return songSheets.get(song)
+  const names = song.chords.trim().split(/\s+/)
+  const bars = names.map((name, i) => {
+    const start = i === 0 || names[i - 1] !== name
+    let run = 1
+    while (start && i + run < names.length && names[i + run] === name) run += 1
+    return { chord: songChord(name), start, bars: run }
+  })
+  let at = 0
+  const line = song.melody.trim().split(/\s+/).map(token => {
+    const [name, beats] = token.split(':')
+    const note = { at, note: songPitch(name), length: Number(beats) }
+    at += note.length
+    return note
+  })
+  const sheet = { bars, line: line.filter(note => note.note !== null), beats: at }
+  songSheets.set(song, sheet)
+  return sheet
+}
+
+const SONG_ATTACK = { horn: 0.05, violins: 0.1, cello: 0.08, bass: 0.08 }
+
+function songVoice(kit, name, note, at, seconds, level) {
+  const attack = SONG_ATTACK[name]
+  if (attack == null) return kit.voice(name, note, at, { level, length: seconds + 0.3, release: 0.6 })
+  if (seconds > 2.2) return kit.hold(name, note, at, seconds, level, { attack })
+  return kit.voice(name, note, at, { level, attack, length: seconds, release: 0.35 })
+}
+
+const HARP_RUN = [0, 1, 2, 3, 4, 3, 2, 1]
+const EPIC_OSTINATO = [0, 0, 12, 0, 0, 12, 7, 12]
+
+function harpRun(kit, chord, s, level, eighths = true) {
+  const tones = chordTones(chord, 55)
+  const run = [...tones, tones[0] + 12, tones[1] + 12]
+  for (let k = 0; k < (eighths ? 2 : 1); k += 1) {
+    const i = s.pos * 2 + k
+    kit.voice('harp', run[HARP_RUN[i % HARP_RUN.length]], s.at + (k * s.beat) / 2, { level: k ? level * 0.8 : level, pan: i % 2 ? 0.25 : -0.25, wet: 0.55 })
   }
 }
 
-function scoreVideo(audio, out, plan, t0) {
-  const { mood, beat } = plan
-  const kit = scoreKit(audio, out, mood)
-  const { whoosh, riser, impact } = kit
-  const sceneAt = key => plan.scenes.find(scene => scene.key === key)
+function chordBed(kit, chord, at, length, levels) {
+  const [low] = chordTones(chord, 31)
+  const [root, , fifth] = chordTones(chord, 41)
+  if (levels.bass) kit.hold('bass', low, at, length, levels.bass)
+  kit.hold('cello', root, at, length, levels.cello)
+  kit.hold('cello', fifth, at, length, levels.cello * 0.8)
+  const upper = chordTones(chord, levels.high || 62)
+  upper.slice(levels.full ? 0 : 1).forEach((note, i) => kit.hold('violins', note, at, length, levels.violins, { pan: i % 2 ? 0.3 : -0.3 }))
+  return low
+}
+
+const SONG_STYLES = {
+  epic(kit, song, s) {
+    const { chord, start, bars, pos, step, span, beat, at, full } = s
+    if (start && pos === 0) {
+      const low = chordBed(kit, chord, at, bars * 4 * beat, { bass: full ? 0.5 : 0.34, cello: 0.3, violins: full ? 0.12 : 0.16 })
+      kit.timpani(low, at, full ? 0.55 : 0.32)
+      if (full) kit.hit('bassdrum', at, 0.42)
+    }
+    if (!full) {
+      harpRun(kit, chord, s, 0.3)
+      return
+    }
+    const [floor] = chordTones(chord, 38)
+    for (let k = 0; k < 2; k += 1) kit.voice('spic', floor + EPIC_OSTINATO[pos * 2 + k], at + (k * beat) / 2, { level: k ? 0.28 : 0.4, wet: 0.3 })
+    if (pos === 0) kit.hit('taiko', at, 0.75)
+    if (pos === 2) kit.hit('taikosoft', at, 0.55)
+    if (pos === 1) kit.hit('hand', at + beat / 2, 0.3)
+    if (pos === 3) {
+      kit.hit('hand', at + beat / 2, 0.4)
+      kit.hit('hand', at + beat * 0.75, 0.28)
+    }
+    if (step === 0 || step === span / 2) kit.hit('crash', at, 0.38, { wet: 0.5 })
+    if (step === span - 4) {
+      kit.roll(at, beat * 4, 0.28)
+      kit.swell('swellshort', at + beat * 4, 0.32, beat * 4)
+    }
+    if (step === span / 2 - 4) kit.swell('swellshort', at + beat * 4, 0.28, beat * 4)
+  },
+  open(kit, song, s) {
+    const { chord, start, bars, pos, bar, step, span, beat, at, full } = s
+    if (start && pos === 0) {
+      const low = chordBed(kit, chord, at, bars * 4 * beat, { bass: full ? 0.38 : 0.26, cello: 0.26, violins: 0.11, high: 57, full: true })
+      if (full) kit.timpani(low, at, 0.38)
+    }
+    harpRun(kit, chord, s, full ? 0.26 : 0.3)
+    if (step === span / 2 - 4) kit.swell('swell', at + beat * 4, 0.28, beat * 4)
+    if (!full) return
+    if (pos === 0) kit.hit('taikosoft', at, bar % 2 ? 0.26 : 0.4)
+    if (pos === 2) kit.hit('hand', at, 0.28)
+    if (pos === 3) kit.hit('hand', at + beat / 2, 0.2)
+    if (step === span - 4) kit.swell('swellshort', at + beat * 4, 0.24, beat * 4)
+  },
+  pop(kit, song, s) {
+    const { chord, pos, bar, step, span, beat, at, full } = s
+    if (pos === 0) {
+      const [low] = chordTones(chord, 31)
+      kit.voice('bass', low, at, { level: full ? 0.42 : 0.26, attack: 0.03, length: beat * 3.6, release: 0.25 })
+      chordTones(chord, 60).forEach((note, i) => kit.voice('violins', note, at, { level: full ? 0.09 : 0.13, attack: 0.15, length: beat * 4, release: 0.4, pan: i - 1 }))
+    }
+    const [floor] = chordTones(chord, 36)
+    for (let k = 0; k < 2; k += 1) kit.voice('spic', floor + (k ? 12 : 0), at + (k * beat) / 2, { level: full ? (k ? 0.28 : 0.36) : 0.2, wet: 0.2 })
+    if (!full) return
+    kit.hit('kick', at, 0.8, { wet: 0.08 })
+    const fill = step % (span / 2) === span / 2 - 1
+    if (fill) for (let k = 0; k < 4; k += 1) kit.hit('snare', at + (k * beat) / 4, 0.22 + k * 0.1, { wet: 0.25 })
+    else if (pos === 1 || pos === 3) {
+      kit.hit('snare', at, 0.5, { wet: 0.25 })
+      kit.hit('clap', at, 0.32, { wet: 0.3 })
+    }
+    if (pos === 3 && bar % 2 === 1) kit.hit('openhat', at + beat / 2, 0.2, { wet: 0.15 })
+    else kit.hit('hat', at + beat / 2, 0.26, { wet: 0.1, pan: 0.2 })
+    if (step === 0 || step === span / 2) kit.hit('crash', at, 0.36, { wet: 0.4 })
+    if (step >= span / 2 && (pos === 1 || pos === 3)) chordTones(chord, 45).forEach(note => kit.voice('horn', note, at + beat / 2, { level: 0.14, attack: 0.02, length: beat * 0.35, release: 0.12 }))
+    if (fill) kit.swell('swellshort', at + beat, 0.22, beat)
+  },
+  calm(kit, song, s) {
+    const { chord, start, bars, pos, step, span, beat, at, full } = s
+    if (start && pos === 0) {
+      chordBed(kit, chord, at, bars * 4 * beat, { bass: full ? 0.24 : 0, cello: 0.2, violins: 0.09, full: true })
+      if (full) kit.hit('taikosoft', at, 0.22)
+    }
+    harpRun(kit, chord, s, full ? 0.2 : 0.22, full)
+    if (full && pos === 0) {
+      kit.hit('hand', at, 0.26)
+      kit.hit('hand', at + beat * 0.3, 0.16)
+    }
+    if (step === span - 4) kit.swell('swellshort', at + beat * 4, 0.18, beat * 4)
+  }
+}
+
+const WRAPPED_SONGS = {
+  ascent: {
+    label: 'Ascent',
+    detail: 'Epic horns and big drums',
+    style: 'epic',
+    bpm: 100,
+    chords: 'Dm Dm Bb Bb F F C C Dm Dm Gm Gm Bb Bb A A',
+    melody: 'A3:1 D4:3 C4:1 A#3:1 A3:2 A#3:2 D4:2 F4:3 D4:1 C4:2 A3:2 C4:1 D4:1 C4:2 G3:2 C4:2 E4:3 A3:1 D4:1.5 E4:0.5 F4:2 E4:1 D4:1 C4:2 A#3:2 D4:2 D4:1 A#3:1 G3:2 F4:2 D4:2 A#3:1 C4:1 D4:2 C#4:2 E4:2 A3:4',
+    voices: { intro: [['piano', 12, 0.36]], groove: [['horn', 0, 0.55], ['violins', 12, 0.17]] }
+  },
+  highlands: {
+    label: 'Highlands',
+    detail: 'Open and hopeful, harp and horn',
+    style: 'open',
+    bpm: 92,
+    chords: 'Am Am G G D D Am Am C C D D Em Em D D',
+    melody: 'A3:1 B3:1 C4:2 B3:1 A3:1 E3:2 D4:2 B3:2 C4:1 B3:1 G3:2 A3:2 D4:2 E4:1 D4:1 A3:2 C4:2 B3:1 A3:1 A3:4 E4:2 D4:1 C4:1 C4:2 G3:2 A3:2 D4:2 D4:1 E4:1 D4:2 B3:2 E4:2 D4:1 B3:1 G3:2 A3:2 D4:2 A3:4',
+    voices: { intro: [['piano', 12, 0.32]], groove: [['horn', 0, 0.5], ['violins', 12, 0.13]] }
+  },
+  overdrive: {
+    label: 'Overdrive',
+    detail: 'Upbeat, live drums and strings',
+    style: 'pop',
+    bpm: 122,
+    chords: 'Am F C G Am F C G F G Em Am F G C G',
+    melody: 'E5:0.5 E5:0.5 D5:0.5 C5:0.5 D5:1 E5:1 C5:1.5 A4:0.5 A4:1 G4:1 G4:0.5 C5:0.5 E5:0.5 G5:0.5 E5:1 D5:1 D5:1.5 B4:0.5 B4:1 -:1 E5:0.5 E5:0.5 D5:0.5 C5:0.5 D5:1 E5:1 C5:1.5 A4:0.5 A4:1 G4:1 G4:0.5 C5:0.5 E5:0.5 G5:0.5 E5:1 D5:1 D5:1 E5:0.5 D5:0.5 B4:1 G4:1 A4:1 C5:1 F5:1 E5:1 D5:2 B4:1 D5:1 E5:1 G5:1 E5:1 B4:1 C5:2 A4:2 A4:0.5 C5:0.5 F5:1 E5:1 C5:1 D5:1 B4:1 G4:1 B4:1 C5:1 E5:1 G5:1 E5:1 D5:3 -:1',
+    voices: { intro: [['piano', 0, 0.42]], groove: [['piano', 0, 0.45]] }
+  },
+  nocturne: {
+    label: 'Nocturne',
+    detail: 'Calm piano and harp',
+    style: 'calm',
+    bpm: 88,
+    chords: 'G G A A Bm Bm G G Em Em D D A A A A',
+    melody: 'B4:1 D5:1 F#5:2 E5:1 D5:1 B4:2 C#5:2 E5:2 A4:4 D5:2 C#5:1 B4:1 B4:4 B4:1 A4:1 G4:2 A4:2 B4:2 G5:2 E5:2 D5:1 B4:1 E5:2 F#5:2 D5:2 A4:2 D5:2 E5:2 C#5:2 A4:2 B4:1 C#5:1 E5:4 -:4',
+    voices: { intro: [['piano', 0, 0.38]], groove: [['piano', 0, 0.4]] }
+  }
+}
+
+const SONG_PICKS = {
+  night: 'nocturne',
+  dawn: 'highlands',
+  shipper: 'overdrive',
+  conductor: 'ascent',
+  polyglot: 'nocturne',
+  marathoner: 'overdrive',
+  inventor: 'ascent',
+  diplomat: 'highlands',
+  storm: 'ascent',
+  seeker: 'nocturne',
+  orator: 'highlands',
+  teacher: 'highlands'
+}
+
+function defaultSong(data) {
+  return SONG_PICKS[data && data.archetype && data.archetype.key] || 'ascent'
+}
+
+function wrappedSong(data) {
+  const stored = readKey(WRAPPED_KEYS.song, '')
+  return WRAPPED_SONGS[stored] ? stored : defaultSong(data)
+}
+
+function songTonic(song) {
+  return chordTones(songSheet(song).bars[0].chord, 31)[0]
+}
+
+function songBeat(kit, song, b, at, beat, part) {
+  const sheet = songSheet(song)
+  const span = sheet.bars.length * 4
+  const step = b % span
+  const bar = Math.floor(step / 4)
+  const slot = { ...sheet.bars[bar], bar, pos: step % 4, step, span, beat, at, part, full: part !== 'intro' }
+  SONG_STYLES[song.style](kit, song, slot)
+  const voices = song.voices[part === 'intro' ? 'intro' : 'groove']
+  sheet.line.forEach(note => {
+    if (note.at < step || note.at >= step + 1) return
+    const when = at + (note.at - step) * beat
+    voices.forEach(([name, shift, level]) => songVoice(kit, name, note.note + shift, when, note.length * beat * 0.96, level))
+  })
+}
+
+function songEnding(kit, song, at, length, beat) {
+  const chord = songSheet(song).bars[0].chord
+  const ring = Math.max(1, length - 0.9)
+  const low = chordBed(kit, chord, at, ring, { bass: 0.48, cello: 0.32, violins: 0.15, full: true })
+  if (song.style !== 'pop') chordTones(chord, 43).forEach((note, i) => i !== 1 && kit.hold('horn', note, at, ring, 0.26))
+  kit.impact(at, low)
+  const top = chordTones(chord, 55)
+  ;[...top, top[0] + 12].forEach((note, i) => kit.voice('piano', note, at + beat * (i + 1), { level: 0.3, length: ring, release: 0.8 }))
+}
+
+function scoreVideo(audio, out, plan, t0, bank) {
+  const { song, beat } = plan
+  const kit = scoreKit(audio, out, bank)
   const intro = plan.scenes[0]
   const finale = plan.scenes[plan.scenes.length - 1]
-  const reveal = sceneAt('archetype')
+  const reveal = plan.scenes.find(scene => scene.key === 'archetype')
+  const tonic = songTonic(song)
   for (let b = 0; b < plan.beats; b += 1) {
     const time = b * beat
-    const part = time < intro.length - 0.01 ? 'intro' : time >= finale.start - 0.01 ? 'finale' : 'groove'
-    scoreBeat(kit, mood, b, t0 + time, beat, part)
+    if (time >= finale.start - 0.01) break
+    songBeat(kit, song, b, t0 + time, beat, time < intro.length - 0.01 ? 'intro' : 'groove')
   }
-  plan.scenes.forEach((scene, i) => {
-    if (i) whoosh(t0 + scene.start)
-  })
+  kit.lift(t0 + plan.scenes[1].start, tonic, song.style === 'pop')
   if (reveal) {
-    riser(t0 + reveal.start, Math.min(reveal.start, beat * 4))
-    impact(t0 + reveal.start + reveal.length * 0.12)
+    const hitAt = t0 + reveal.start + reveal.length * 0.12
+    kit.swell('swell', hitAt, 0.4, Math.min(reveal.start, beat * 6))
+    kit.impact(hitAt, tonic)
   }
-  impact(t0 + plan.scenes[1].start)
-  impact(t0 + finale.start)
+  songEnding(kit, song, t0 + finale.start, finale.length + 0.6, beat)
 }
 
 const MUSIC_LEVEL = 0.32
@@ -4994,12 +5107,13 @@ function quietly(promise) {
   if (promise && typeof promise.catch === 'function') promise.catch(() => undefined)
 }
 
-function createStoryMusic(initialMood) {
+function createStoryMusic(initialSong) {
   const Audio = audioContextClass()
   if (!Audio) return null
-  let mood = initialMood
+  let song = WRAPPED_SONGS[initialSong] ? initialSong : 'ascent'
   let audio = null
   let master = null
+  let bank = null
   let kit = null
   let timer = null
   let next = 0
@@ -5008,7 +5122,8 @@ function createStoryMusic(initialMood) {
   let muted = false
   let held = false
   let away = false
-  const beat = () => 60 / mood.bpm
+  const tune = () => WRAPPED_SONGS[song]
+  const beat = () => 60 / tune().bpm
   const live = () => Boolean(audio) && !muted && !held && !away
   const fade = seconds => {
     if (!master) return
@@ -5019,13 +5134,28 @@ function createStoryMusic(initialMood) {
     master.gain.exponentialRampToValueAtTime(target, now + seconds)
   }
   const pump = () => {
-    if (!audio || audio.state !== 'running' || muted || away) return
+    if (!audio || !kit || audio.state !== 'running' || muted || away) return
     if (next < audio.currentTime) next = audio.currentTime + 0.05
     while (next < audio.currentTime + MUSIC_AHEAD) {
-      scoreBeat(kit, mood, beatIndex, next, beat(), part)
+      songBeat(kit, tune(), beatIndex, next, beat(), part)
       beatIndex += 1
       next += beat()
     }
+  }
+  const restart = () => {
+    if (!audio || !bank) return
+    const old = kit
+    kit = scoreKit(audio, master, bank)
+    beatIndex = 0
+    next = audio.currentTime + 0.08
+    if (old) {
+      const now = audio.currentTime
+      old.bus.gain.cancelScheduledValues(now)
+      old.bus.gain.setValueAtTime(old.bus.gain.value || 1, now)
+      old.bus.gain.linearRampToValueAtTime(0.0001, now + 0.4)
+      setTimeout(() => old.bus.disconnect(), 4000)
+    }
+    pump()
   }
   const settle = () => {
     if (!audio) return
@@ -5043,7 +5173,7 @@ function createStoryMusic(initialMood) {
   return {
     get started() { return Boolean(audio) },
     get playing() { return Boolean(audio) && audio.state === 'running' && live() },
-    get mood() { return mood },
+    get song() { return song },
     start() {
       muted = false
       if (!audio) {
@@ -5051,12 +5181,15 @@ function createStoryMusic(initialMood) {
         master = audio.createGain()
         master.gain.value = 0.0001
         master.connect(audio.destination)
-        kit = scoreKit(audio, master, mood)
         timer = setInterval(pump, 120)
         quietly(audio.resume())
         fade(0.3)
-        kit.bloom(audio.currentTime + 0.05)
-        pump()
+        const context = audio
+        loadScore(context).then(buffers => {
+          if (audio !== context) return
+          bank = buffers
+          restart()
+        }, () => undefined)
         return
       }
       settle()
@@ -5074,21 +5207,18 @@ function createStoryMusic(initialMood) {
       settle()
     },
     setPart(value) {
+      const was = part
       part = value
+      if (was === 'intro' && value !== 'intro' && kit && live() && next > 0) kit.lift(next, songTonic(tune()), tune().style === 'pop')
     },
-    setMood(value) {
-      if (!value || value === mood) return
-      mood = value
-      if (!audio) return
-      const old = kit
-      kit = scoreKit(audio, master, mood)
-      setTimeout(() => old.bus.disconnect(), 2000)
+    setSong(value) {
+      if (!WRAPPED_SONGS[value] || value === song) return
+      song = value
+      restart()
     },
     cue(kind) {
-      if (!audio || !live() || audio.state !== 'running') return
-      const at = audio.currentTime + 0.03
-      if (kind === 'impact') kit.impact(at + 0.05)
-      else kit.whoosh(at + 0.25)
+      if (!audio || !kit || !live() || audio.state !== 'running') return
+      if (kind === 'impact') kit.impact(audio.currentTime + 0.08, songTonic(tune()))
     },
     stop() {
       if (timer) clearInterval(timer)
@@ -5096,6 +5226,7 @@ function createStoryMusic(initialMood) {
       if (audio) quietly(audio.close())
       audio = null
       master = null
+      kit = null
     }
   }
 }
@@ -5174,8 +5305,9 @@ async function recordVideoTake({ canvas, data, colorway, size, handle, texture, 
   const chunks = []
   recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data) }
   const done = new Promise(resolve => { recorder.onstop = resolve })
+  const bank = await loadScore(audio)
   const t0 = audio.currentTime + 0.2
-  scoreVideo(audio, out, run.plan, t0)
+  scoreVideo(audio, out, run.plan, t0, bank)
   recorder.start(500)
   await new Promise(resolve => {
     const frame = () => {
@@ -5196,7 +5328,7 @@ async function recordVideoTake({ canvas, data, colorway, size, handle, texture, 
   stream.getTracks().forEach(track => track.stop())
   audio.close().catch(() => undefined)
   if (cancelled()) return null
-  return { blob: new Blob(chunks, { type: kind.type.split(';')[0] }), name: videoFileName(data, size, kind.ext), postable: kind.postable, mood: run.plan.mood.label }
+  return { blob: new Blob(chunks, { type: kind.type.split(';')[0] }), name: videoFileName(data, size, kind.ext), postable: kind.postable, song: run.plan.song.label }
 }
 
 function VideoMaker({ c, data, colorway, size, handle, texture, onClose }) {
@@ -5218,7 +5350,7 @@ function VideoMaker({ c, data, colorway, size, handle, texture, onClose }) {
     }).then(result => {
       if (!live || !result) return
       saveBlob(result.blob, result.name)
-      setState({ phase: 'done', progress: 1, note: `Saved ${result.name} with a ${result.mood} soundtrack.${result.postable ? '' : ' If X turns it down, convert it to an MP4 with H.264 video and AAC audio first.'}`, result })
+      setState({ phase: 'done', progress: 1, note: `Saved ${result.name} with ${result.song} as the soundtrack.${result.postable ? '' : ' If X turns it down, convert it to an MP4 with H.264 video and AAC audio first.'}`, result })
     }).catch(error => {
       if (live) setState({ phase: 'error', progress: 0, note: error.message })
     })
@@ -5564,9 +5696,10 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     return TEXTURES.includes(stored) ? stored : 'dither'
   })
   const c = { ...palette(colorway), texture }
-  const mood = videoMood(data)
+  const [song, setSongState] = useState(() => wrappedSong(data))
+  const tune = WRAPPED_SONGS[song]
   const musicRef = useRef(undefined)
-  if (musicRef.current === undefined) musicRef.current = createStoryMusic(mood)
+  if (musicRef.current === undefined) musicRef.current = createStoryMusic(song)
   const music = musicRef.current
   const [sound, setSoundState] = useState(() => readKey(WRAPPED_KEYS.sound, 'on') !== 'off')
   const soundRef = useRef(sound)
@@ -5620,12 +5753,9 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     }
   }, [])
   useEffect(() => {
-    if (music) music.setMood(mood)
-  }, [mood])
-  useEffect(() => {
     if (!music) return
     music.setPart(musicPart(key))
-    music.cue(key === 'archetype' ? 'impact' : 'whoosh')
+    if (key === 'archetype') music.cue('impact')
   }, [key])
   const onKeyDown = event => {
     const target = event.target
@@ -5718,7 +5848,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
         className: 'hw-btn hw-rail-btn hw-sound',
         'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
         'aria-pressed': sound,
-        title: sound ? `Mute the ${mood.label} soundtrack` : `Play the ${mood.label} soundtrack`,
+        title: sound ? `Mute the ${tune.label} soundtrack` : `Play the ${tune.label} soundtrack`,
         onClick: toggleSound
       }) : null,
       current < last ? railButton('play', paused ? 'Play' : 'Pause', jsx(PixelIcon, { name: paused ? 'play' : 'pause' }), {
@@ -5823,7 +5953,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         className: 'hw-btn hw-sound',
                         'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
                         'aria-pressed': sound,
-                        title: sound ? `Mute the ${mood.label} soundtrack` : `Play the ${mood.label} soundtrack`,
+                        title: sound ? `Mute the ${tune.label} soundtrack` : `Play the ${tune.label} soundtrack`,
                         style: { color: sound ? c.ink : c.soft, minWidth: 32, padding: 0 },
                         onClick: toggleSound,
                         children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
@@ -6279,7 +6409,10 @@ export const __cadenceHarness = _harness
       CARD_SIZES,
       WRAPPED_ROUTE,
       DISPLAY_WOFF2,
-      VIDEO_MOODS,
+      WRAPPED_SONGS,
+      SONG_PICKS,
+      songSheet,
+      SCORE_SAMPLES,
       videoPlan,
       videoSize,
       pickVideoType,
