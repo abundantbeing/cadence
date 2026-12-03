@@ -46,11 +46,11 @@ Your year with Hermes Agent as a story you tap through, then share. Open it from
 - Every agent profile counted together, with a pantheon of agents and their badges. Pick Agents beside the story to see one agent alone
 - An archetype, your ascent from Mortal to Messenger of the Gods, and a sigil drawn from your own numbers
 - Three styles: Dither, ASCII and Clean. Dither and ASCII fields follow your pointer like a lens, ripple where you tap, and dissolve between slides. The year, the big numbers and your sigil are drawn in text art. Pick a style beside the story
-- Music while you tap through: a calm ambient soundtrack (choir pads and falling digital rain) in a key picked for your archetype starts as the story opens. Sound beside the story mutes it, and Hermes remembers your choice
+- Music while you tap through: four songs played on real recorded instruments (orchestra, piano, harp and drums, all public domain samples built into the plugin). Ascent is epic horns and big drums, Highlands is open and hopeful, Overdrive is upbeat with live drums, and Nocturne is calm piano and harp. Your archetype picks the first one and it starts as the story opens. The sound button opens a panel to switch songs or mute, and Hermes remembers your choice
 - Controls sit in a pixel-icon rail beside the story (agents, style, color, sound, play, share), so nothing covers the slides. On a phone they stay in the top bar
 - A share studio with bento and poster cards for X, LinkedIn, square, Instagram post and Instagram story, in ten colors. Every card is signed CADENCE · WRAPPED 2026 along the bottom
 - Choose Dither, ASCII or Clean beside Save image and Save video, and the cards and the video follow it
-- Save video: the whole story as a video with its own soundtrack and transitions, picked to fit your archetype. In Dither or ASCII the texture moves through every scene
+- Save video: the whole story as a video with transitions, scored with the song you picked, landing its big hit on your archetype reveal. In Dither or ASCII the texture moves through every scene
 
 ![Hermes Wrapped share cards: a dithered story poster, an ASCII X bento card and a dithered X poster, each signed CADENCE · WRAPPED 2026](assets/wrapped-cards.jpg)
 
