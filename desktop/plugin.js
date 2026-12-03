@@ -1114,6 +1114,12 @@ const WRAPPED_CSS = `
 @keyframes hw-pulse{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes hw-read-wait{from{-webkit-mask-position:0 0;mask-position:0 0}to{-webkit-mask-position:100% 0;mask-position:100% 0}}
 .hw-wave{animation:hw-wave 1.6s ease-in-out infinite}
+.hw-rail{position:absolute;z-index:6;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;border-radius:14px}
+.hw-rail-btn{flex-direction:column;gap:5px;width:62px;min-height:54px;padding:6px 0;border-radius:10px;opacity:.7;transition:opacity .2s,background-color .2s,transform .15s}
+.hw-rail-btn:hover,.hw-rail-btn:focus-visible,.hw-rail-btn[aria-expanded="true"]{opacity:1;background:var(--hw-rail-hot)}
+.hw-rail-btn:active{transform:scale(.94)}
+.hw-rail-label{font-family:${MONO_FONT};font-size:8px;line-height:1;letter-spacing:.08em;text-transform:uppercase;max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hw-pixel{shape-rendering:crispEdges;display:block}
 .hw-wave-2{animation-delay:.25s}
 @keyframes hw-wave{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes hw-twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0deg)}45%{opacity:1;transform:scale(1) rotate(45deg)}70%{opacity:.2;transform:scale(.5) rotate(90deg)}}
@@ -5664,6 +5670,43 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     ]
   })
 }
+
+const PIXEL_ICONS = {
+  agents: ['.........', '.##...##.', '.##...##.', '.........', '####.####', '####.####', '####.####', '.........', '.........'],
+  ascii: ['...###...', '..#...#..', '..#...#..', '..#####..', '..#...#..', '..#...#..', '.........', '.#######.', '.........'],
+  clean: ['.........', '..#####..', '.#######.', '.#######.', '.#######.', '.#######.', '.#######.', '..#####..', '.........'],
+  play: ['..#......', '..##.....', '..###....', '..####...', '..#####..', '..####...', '..###....', '..##.....', '..#......'],
+  pause: ['.........', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.##...##.', '.........'],
+  share: ['....#....', '...###...', '..#.#.#..', '....#....', '....#....', '#...#...#', '#.......#', '#.......#', '#########'],
+  speaker: ['.........', '...#.....', '..##.....', '####.....', '####.....', '####.....', '..##.....', '...#.....', '.........'],
+  waves: ['.........', '.......#.', '.....#..#', '......#.#', '......#.#', '......#.#', '.....#..#', '.......#.', '.........'],
+  muted: ['.........', '.........', '.........', '.....#.#.', '......#..', '.....#.#.', '.........', '.........', '.........']
+}
+
+PIXEL_ICONS.dither = Array.from({ length: 9 }, (_, y) => Array.from({ length: 9 }, (_, x) => (BAYER8[(y % 8) * 8 + (x % 8)] < 1 - x / 9 ? '#' : '.')).join(''))
+
+function pixelRects(rows, className) {
+  const rects = []
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x += 1) if (row[x] === '#') rects.push(jsx('rect', { x, y, width: 1, height: 1 }, `${x}-${y}`))
+  })
+  return jsx('g', { className, children: rects })
+}
+
+function PixelIcon({ name, size = 18, extra, extraClass }) {
+  return jsxs('svg', {
+    className: 'hw-pixel',
+    width: size,
+    height: size,
+    viewBox: '0 0 9 9',
+    fill: 'currentColor',
+    'aria-hidden': true,
+    children: [pixelRects(PIXEL_ICONS[name]), extra ? pixelRects(PIXEL_ICONS[extra], extraClass) : null]
+  })
+}
+
+const RAIL = { width: 76, gap: 16 }
+const RAIL_ROOM = RAIL.width + RAIL.gap * 2
 
 function SoundIcon({ on, playing }) {
   return jsxs('svg', {
