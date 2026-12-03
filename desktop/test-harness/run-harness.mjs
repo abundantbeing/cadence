@@ -385,6 +385,83 @@ assert(activityCalls.some(args => args[0] === 'wrapped' && !args.includes('--bud
 w6.unmount()
 wrappedMode = 'ok'
 
+// --- Test 8c: the story plays its soundtrack after the first tap, with a mute button ---
+const audioLog = { contexts: [], starts: 0 }
+class FakeAudioContext {
+  constructor() {
+    this.state = 'suspended'
+    this.currentTime = 0
+    this.sampleRate = 8000
+    this.destination = {}
+    this.calls = []
+    audioLog.contexts.push(this)
+  }
+  param() {
+    return { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime: (v) => this.calls.push(['ramp', v]), cancelScheduledValues() {} }
+  }
+  node() {
+    return { type: '', buffer: null, frequency: this.param(), gain: this.param(), threshold: this.param(), ratio: this.param(), connect() {}, disconnect() {}, start: () => { audioLog.starts += 1 }, stop() {} }
+  }
+  createGain() { return this.node() }
+  createOscillator() { return this.node() }
+  createBiquadFilter() { return this.node() }
+  createBufferSource() { return this.node() }
+  createDynamicsCompressor() { return this.node() }
+  createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) } }
+  resume() { this.calls.push(['resume']); this.state = 'running'; return Promise.resolve() }
+  suspend() { this.calls.push(['suspend']); this.state = 'suspended'; return Promise.resolve() }
+  close() { this.calls.push(['close']); this.state = 'closed'; return Promise.resolve() }
+}
+globalThis.AudioContext = FakeAudioContext
+window.AudioContext = FakeAudioContext
+document.body.innerHTML = '<div id="w7"></div>'
+localStorage.clear()
+clearQueryCache()
+const w7 = render(h(WrappedPage), { container: document.getElementById('w7') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the story opens'))
+const soundButton = () => document.querySelector('.hw-sound')
+assert(soundButton() && soundButton().getAttribute('aria-pressed') === 'true', 'a visible sound button shows the music is on')
+assert(soundButton().getAttribute('aria-label') === 'Sound on, mute', 'the sound button says it mutes')
+assert(audioLog.contexts.length === 0, 'no sound plays before the first tap')
+const stage7 = document.querySelector('.hw-stage')
+stage7.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 711, right: 400, bottom: 711 })
+fireEvent.click(stage7, { clientX: 380, clientY: 300 })
+await waitFor(() => assert(document.querySelector('[data-slide="messages"]'), 'the first tap still moves on'))
+assert(audioLog.contexts.length === 1, 'the first tap starts the soundtrack')
+const live = audioLog.contexts[0]
+assert(live.calls.some(([name]) => name === 'resume') && audioLog.starts > 0, 'the soundtrack schedules notes once it starts')
+fireEvent.click(stage7, { clientX: 380, clientY: 300 })
+assert(audioLog.contexts.length === 1, 'later taps reuse the same soundtrack')
+fireEvent.click(soundButton())
+assert(soundButton().getAttribute('aria-pressed') === 'false' && soundButton().getAttribute('aria-label') === 'Sound off, play music', 'muting flips the button')
+assert(localStorage.getItem('hermes.cadence.wrapped.sound') === 'off', 'the mute choice is remembered')
+await waitFor(() => assert(live.calls.some(([name]) => name === 'suspend'), 'a muted soundtrack goes quiet and stops working'))
+assert(audioLog.contexts.length === 1, 'muting from the top bar never starts a new soundtrack')
+fireEvent.click(soundButton())
+assert(localStorage.getItem('hermes.cadence.wrapped.sound') === 'on' && live.state === 'running', 'unmuting plays again')
+w7.unmount()
+assert(live.calls.some(([name]) => name === 'close'), 'leaving Wrapped stops the music')
+document.body.innerHTML = '<div id="w8"></div>'
+localStorage.setItem('hermes.cadence.wrapped.sound', 'off')
+clearQueryCache()
+audioLog.contexts = []
+const w8 = render(h(WrappedPage), { container: document.getElementById('w8') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the story opens muted'))
+const stage8 = document.querySelector('.hw-stage')
+stage8.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 711, right: 400, bottom: 711 })
+fireEvent.click(stage8, { clientX: 380, clientY: 300 })
+assert(audioLog.contexts.length === 0 && soundButton().getAttribute('aria-pressed') === 'false', 'a muted choice stays muted on the next visit')
+w8.unmount()
+delete globalThis.AudioContext
+delete window.AudioContext
+localStorage.clear()
+document.body.innerHTML = '<div id="w9"></div>'
+clearQueryCache()
+const w9 = render(h(WrappedPage), { container: document.getElementById('w9') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the story opens without Web Audio'))
+assert(!soundButton(), 'no sound button where the device cannot play sound')
+w9.unmount()
+
 // --- Test 9: slides without data are skipped ---
 const sparse = {
   ...wrappedFixture,
@@ -543,6 +620,7 @@ assert(/texture === 'clean' \? jsx\(Grain/.test(source), 'the Clean texture brin
 assert(/jsx\(VideoMaker, \{[^}]*texture: c\.texture/.test(source) && /const fx = videoTexture\(c, W, H, texture\)/.test(source), 'Save video records in the style picked in the share studio')
 assert(!/outline-offset:\s*[1-9]|outlineOffset: ?[1-9]/.test(source), 'focus and selection rings draw inside their box, so no scrolling panel or edge can clip them')
 assert(/queryKey: \['cadence', 'wrapped', year, agent\],[\s\S]{0,260}?readInSteps\([\s\S]{0,200}?retry: false/.test(source), 'the year is read in steps with no blind retries, so a slow store never runs the same timeout again and again')
+assert(source.includes("children: pickerLabel(data, agent, true) }),") && /key: 'more', 'aria-hidden': true, style: \{ flexShrink: 0 \}/.test(source) && source.includes('current < last && stageW >= 400 ?'), 'the top bar keeps the agent picker readable beside the sound button: a short label that trims at its end, an arrow that never clips, and the Share shortcut only where it fits')
 assert(!/'aria-label': '(Next|Previous) slide',\s*style: \{ position: 'absolute', (left|right): u\(/.test(source) && source.includes('function SideArrow'), 'slide arrows sit beside the story, never on top of it; phones tap instead')
 assert(!/outlineOffset: [1-9]|\.hw-swatch[^{]*\{[^}]*(translate|outline-offset:[1-9])/.test(source), 'swatch rings stay inside the button, so the scrolling studio never clips them')
 for (const sticky of source.match(/position: 'sticky'[^\n]*\n[^\n]*\n[^\n]*/g) || []) assert(/className: 'hw-feather'[^\n]*background: rgba\(c\.light \? c\.bg : c\.deep, 0\.(9|[89]\d)\)/.test(sticky) && !/position: 'sticky'[^\n]*background:/.test(sticky), 'a pinned bar sits on a feathered, blurred fill, so what scrolls under it never shows through and its edges never cut a hard box into the backdrop')
