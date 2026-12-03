@@ -385,6 +385,16 @@ for (const size of Object.keys(CARD_SIZES)) {
   }
 }
 assert(paintCard({ getContext: () => null }, { data: wrappedFixture, colorway: 'blue', layout: 'bento', size: 'x' }) === false, 'no canvas context should not throw')
+for (const texture of ['dither', 'ascii', 'clean']) {
+  for (const layout of ['bento', 'poster']) {
+    const drawn = []
+    const canvas = { width: 0, height: 0, getContext: () => recordingContext(drawn) }
+    assert(paintCard(canvas, { data: wrappedFixture, colorway: 'blue', layout, size: Object.keys(CARD_SIZES)[0], handle: 'komet', texture }) === true, `paint ${texture} ${layout}`)
+    assert(drawn.includes('CADENCE'), `${texture} ${layout} card still names the plugin`)
+    if (texture === 'ascii') assert(drawn.some(text => /^[.:\-=+*#%@]$/.test(text)), 'the ASCII card draws its glyph field')
+    for (const title of titles) assert(!drawn.filter(text => text !== 'CADENCE').some(text => text.toLowerCase().includes(title.toLowerCase())), `${texture} card must not draw "${title}"`)
+  }
+}
 assert(caption(wrappedFixture).includes('#HermesWrapped'), 'caption should carry the hashtag')
 assert(palette('nope').key === 'blue', 'unknown colorway falls back to blue')
 assert(defaultYear(new Date(2027, 0, 5)) === 2026 && defaultYear(new Date(2026, 11, 2)) === 2026, 'January shows last year')
