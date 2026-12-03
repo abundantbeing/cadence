@@ -263,11 +263,26 @@ function emptyWrapped(year) {
 }
 
 let wrappedMode = 'ok'
+let wrappedSteps = 0
+let openGate = () => {}
+let wrappedGate = Promise.resolve()
 const baseImpl = globalThis.__cadenceActivityImpl
 globalThis.__cadenceActivityImpl = async argv => {
   if (argv[0] !== 'wrapped') return baseImpl(argv)
   activityCalls.push([...argv])
   if (wrappedMode === 'error') throw new Error('session store is locked')
+  if (wrappedMode === 'pending') {
+    wrappedSteps += 1
+    if (wrappedSteps === 2) await wrappedGate
+    if (wrappedSteps < 3) return { pending: true, progress: wrappedSteps * 0.4, year: 2026 }
+  }
+  if (wrappedMode === 'timeout') {
+    wrappedSteps += 1
+    if (wrappedSteps < 2) throw new Error('cli.exec: timeout')
+  }
+  if (wrappedMode === 'old') {
+    if (argv.includes('--budget')) throw new Error('error: unrecognized arguments: --budget 45')
+  }
   const year = Number(argv[argv.indexOf('--year') + 1])
   if (wrappedMode === 'empty') return emptyWrapped(year)
   return { ...wrappedFixture, year }
@@ -334,6 +349,41 @@ wrappedMode = 'error'
 const w3 = render(h(WrappedPage), { container: document.getElementById('w3') })
 await waitFor(() => screen.getByText('session store is locked'))
 w3.unmount()
+
+// --- Test 8b: a long year reads in steps with progress, and survives a timeout ---
+document.body.innerHTML = '<div id="w4"></div>'
+clearQueryCache()
+wrappedMode = 'pending'
+wrappedSteps = 0
+wrappedGate = new Promise(resolve => { openGate = resolve })
+activityCalls = []
+const w4 = render(h(WrappedPage), { container: document.getElementById('w4') })
+await waitFor(() => {
+  const bar = document.querySelector('[role="progressbar"]')
+  assert(bar && bar.textContent.includes('40% read'), 'a partial read shows how much of the year is read')
+})
+openGate()
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the story opens once the read finishes'))
+assert(activityCalls.filter(args => args[0] === 'wrapped').length === 3, 'each step asks Hermes again')
+assert(activityCalls.every(args => args[0] !== 'wrapped' || args.includes('--budget')), 'every step sets a time budget')
+w4.unmount()
+document.body.innerHTML = '<div id="w5"></div>'
+clearQueryCache()
+wrappedMode = 'timeout'
+wrappedSteps = 0
+const w5 = render(h(WrappedPage), { container: document.getElementById('w5') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'a cli.exec timeout picks up again instead of failing'))
+assert(!document.body.textContent.includes('cli.exec: timeout'), 'the raw timeout never shows')
+w5.unmount()
+document.body.innerHTML = '<div id="w6"></div>'
+clearQueryCache()
+wrappedMode = 'old'
+activityCalls = []
+const w6 = render(h(WrappedPage), { container: document.getElementById('w6') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'an older Cadence without --budget still opens'))
+assert(activityCalls.some(args => args[0] === 'wrapped' && !args.includes('--budget')), 'the read drops --budget for an older Cadence')
+w6.unmount()
+wrappedMode = 'ok'
 
 // --- Test 9: slides without data are skipped ---
 const sparse = {
@@ -492,6 +542,7 @@ assert(/const TEXTURES = \['dither', 'ascii', 'clean'\]/.test(source) && source.
 assert(/texture === 'clean' \? jsx\(Grain/.test(source), 'the Clean texture brings back the plain grain backdrop')
 assert(/jsx\(VideoMaker, \{[^}]*texture: c\.texture/.test(source) && /const fx = videoTexture\(c, W, H, texture\)/.test(source), 'Save video records in the style picked in the share studio')
 assert(!/outline-offset:\s*[1-9]|outlineOffset: ?[1-9]/.test(source), 'focus and selection rings draw inside their box, so no scrolling panel or edge can clip them')
+assert(/queryKey: \['cadence', 'wrapped', year, agent\],[\s\S]{0,260}?readInSteps\([\s\S]{0,200}?retry: false/.test(source), 'the year is read in steps with no blind retries, so a slow store never runs the same timeout again and again')
 assert(!/'aria-label': '(Next|Previous) slide',\s*style: \{ position: 'absolute', (left|right): u\(/.test(source) && source.includes('function SideArrow'), 'slide arrows sit beside the story, never on top of it; phones tap instead')
 assert(!/outlineOffset: [1-9]|\.hw-swatch[^{]*\{[^}]*(translate|outline-offset:[1-9])/.test(source), 'swatch rings stay inside the button, so the scrolling studio never clips them')
 for (const sticky of source.match(/position: 'sticky'[^\n]*\n[^\n]*\n[^\n]*/g) || []) assert(/className: 'hw-feather'[^\n]*background: rgba\(c\.light \? c\.bg : c\.deep, 0\.(9|[89]\d)\)/.test(sticky) && !/position: 'sticky'[^\n]*background:/.test(sticky), 'a pinned bar sits on a feathered, blurred fill, so what scrolls under it never shows through and its edges never cut a hard box into the backdrop')
