@@ -43,10 +43,11 @@ Your year with Hermes Agent as a story you tap through, then share. Open it from
 - Messages, your busiest month and day, the hours you keep, streaks, models and tools
 - GitHub pushes, commits and pull requests your agents shipped
 - How often you thanked Hermes and how often you lost your cool, side by side, with the words you reached for most ("thank you", "what are you doing")
-- Every agent profile counted together, with a pantheon of agents and their badges. Tap the name at the top to see one agent alone
+- Every agent profile counted together, with a pantheon of agents and their badges. Pick Agents beside the story to see one agent alone
 - An archetype, your ascent from Mortal to Messenger of the Gods, and a sigil drawn from your own numbers
-- Three styles: Dither, ASCII and Clean. Dither and ASCII fields follow your pointer like a lens, ripple where you tap, and dissolve between slides. The year, the big numbers and your sigil are drawn in text art. Pick a style from the button at the top
-- Music while you tap through: a soundtrack picked for your archetype starts with your first tap. The speaker button at the top mutes it, and Hermes remembers your choice
+- Three styles: Dither, ASCII and Clean. Dither and ASCII fields follow your pointer like a lens, ripple where you tap, and dissolve between slides. The year, the big numbers and your sigil are drawn in text art. Pick a style beside the story
+- Music while you tap through: a soundtrack picked for your archetype starts with your first tap. Sound beside the story mutes it, and Hermes remembers your choice
+- Controls sit in a pixel-icon rail beside the story (agents, style, color, sound, play, share), so nothing covers the slides. On a phone they stay in the top bar
 - A share studio with bento and poster cards for X, LinkedIn, square, Instagram post and Instagram story, in ten colors. Every card is signed CADENCE · WRAPPED 2026 along the bottom
 - Choose Dither, ASCII or Clean beside Save image and Save video, and the cards and the video follow it
 - Save video: the whole story as a video with its own soundtrack and transitions, picked to fit your archetype. In Dither or ASCII the texture moves through every scene
