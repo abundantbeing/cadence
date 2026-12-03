@@ -935,7 +935,8 @@ const WRAPPED_KEYS = {
   agent: 'hermes.cadence.wrapped.agent',
   layout: 'hermes.cadence.wrapped.layout',
   size: 'hermes.cadence.wrapped.size',
-  texture: 'hermes.cadence.wrapped.texture'
+  texture: 'hermes.cadence.wrapped.texture',
+  sound: 'hermes.cadence.wrapped.sound'
 }
 const SLIDE_MS = 6500
 const DISPLAY_FAMILY = 'Hermes Wrapped Display'
@@ -1112,6 +1113,9 @@ const WRAPPED_CSS = `
 @keyframes hw-spin{to{transform:rotate(360deg)}}
 @keyframes hw-pulse{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes hw-read-wait{from{-webkit-mask-position:0 0;mask-position:0 0}to{-webkit-mask-position:100% 0;mask-position:100% 0}}
+.hw-wave{animation:hw-wave 1.6s ease-in-out infinite}
+.hw-wave-2{animation-delay:.25s}
+@keyframes hw-wave{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes hw-twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0deg)}45%{opacity:1;transform:scale(1) rotate(45deg)}70%{opacity:.2;transform:scale(.5) rotate(90deg)}}
 @keyframes hw-draw{to{stroke-dashoffset:0}}
 @keyframes hw-bloom{from{opacity:0;transform:scale(.35) rotate(-40deg)}to{opacity:1;transform:none}}
@@ -1119,7 +1123,7 @@ const WRAPPED_CSS = `
 @keyframes hw-ping{0%{opacity:.9;transform:scale(.6)}70%,100%{opacity:0;transform:scale(1.9)}}
 @keyframes hw-chroma{from{text-shadow:-.09em 0 rgba(242,0,0,.9),.09em 0 rgba(121,242,0,.9)}to{text-shadow:0 0 rgba(242,0,0,0),0 0 rgba(121,242,0,0)}}
 @media (prefers-reduced-motion: reduce){
-.hw-read-wait,.hw-rise,.hw-pop,.hw-grow,.hw-rise-up,.hw-fade,.hw-cell,.hw-pop.hw-chroma{animation:none!important}
+.hw-wave,.hw-read-wait,.hw-rise,.hw-pop,.hw-grow,.hw-rise-up,.hw-fade,.hw-cell,.hw-pop.hw-chroma{animation:none!important}
 .hw-draw{animation:none!important;stroke-dashoffset:0}
 .hw-holo{transform:none!important}
 .hw-spin,.hw-pulse,.hw-bloom,.hw-sweep,.hw-ping,.hw-twinkle{animation:none!important}
@@ -5419,6 +5423,12 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     return TEXTURES.includes(stored) ? stored : 'dither'
   })
   const c = { ...palette(colorway), texture }
+  const mood = videoMood(data)
+  const musicRef = useRef(undefined)
+  if (musicRef.current === undefined) musicRef.current = createStoryMusic(mood)
+  const music = musicRef.current
+  const [sound, setSoundState] = useState(() => readKey(WRAPPED_KEYS.sound, 'on') !== 'off')
+  const soundRef = useRef(sound)
   const last = slides.length - 1
   const current = Math.min(index, last)
   const [key, Slide] = slides[current]
@@ -5441,12 +5451,44 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     saveView(WRAPPED_KEYS.colorway, next)
   }
   const go = step => setIndex(value => Math.max(0, Math.min(last, value + step)))
+  const wake = () => {
+    if (music && soundRef.current && !music.started) music.start()
+  }
+  const toggleSound = () => {
+    const next = !soundRef.current
+    soundRef.current = next
+    setSoundState(next)
+    saveView(WRAPPED_KEYS.sound, next ? 'on' : 'off')
+    if (!music) return
+    if (next) music.start()
+    else music.setMuted(true)
+  }
   useEffect(() => {
     if (stageRef.current && typeof stageRef.current.focus === 'function') stageRef.current.focus({ preventScroll: true })
   }, [box.w > 0])
+  useEffect(() => {
+    if (!music) return undefined
+    liveMusic.current = music
+    const onVisible = () => music.setAway(document.hidden)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      if (liveMusic.current === music) liveMusic.current = null
+      music.stop()
+    }
+  }, [])
+  useEffect(() => {
+    if (music) music.setMood(mood)
+  }, [mood])
+  useEffect(() => {
+    if (!music) return
+    music.setPart(musicPart(key))
+    music.cue(key === 'archetype' ? 'impact' : 'whoosh')
+  }, [key])
   const onKeyDown = event => {
     const target = event.target
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+    wake()
     if (event.key === 'ArrowRight' || event.key === 'PageDown') { event.preventDefault(); go(1) }
     else if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); go(-1) }
     else if (event.key === ' ' && target === stageRef.current) { event.preventDefault(); setPaused(value => !value) }
@@ -5470,6 +5512,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
   }
   const gutter = full ? 0 : (box.w - stageW) / 2
   const tap = event => {
+    wake()
     const rect = event.currentTarget.getBoundingClientRect()
     if (rect.width && rect.height) tapRef.current = [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height]
     if (event.clientX - rect.left < rect.width * 0.32) go(-1)
@@ -5519,7 +5562,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
           jsx(DitherWipe, { c, run: wipeRef.current }),
           jsxs('div', {
             style: { position: 'absolute', top: 0, left: 0, right: 0, padding: `${u(3)} ${u(4)} 0`, display: 'flex', flexDirection: 'column', gap: u(2), zIndex: 2 },
-            onClick: event => event.stopPropagation(),
+            onClick: event => { event.stopPropagation(); wake() },
             children: [
               jsx('div', {
                 style: { display: 'flex', gap: u(0.8) },
@@ -5552,9 +5595,12 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         'aria-haspopup': 'menu',
                         'aria-expanded': menu,
                         'aria-label': `Showing ${pickerLabel(data, agent)}. Change`,
-                        style: { color: c.ink, border: `1px solid ${c.faint}`, padding: '0 10px', gap: 6, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 10.5 },
+                        style: { color: c.ink, border: `1px solid ${c.faint}`, padding: '0 10px', gap: 6, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', fontSize: 10.5, justifyContent: 'flex-start' },
                         onClick: () => setMenu(value => !value),
-                        children: `${pickerLabel(data, agent)} ▾`
+                        children: [
+                          jsx('span', { key: 'label', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }, children: pickerLabel(data, agent) }),
+                          jsx('span', { key: 'more', 'aria-hidden': true, style: { flexShrink: 0 }, children: '▾' })
+                        ]
                       }),
                       menu ? jsx(AgentMenu, { c, data, agent, setAgent, onClose: () => setMenu(false), onMachines: () => { setPaused(true); setMachines(true) } }) : null
                     ]
@@ -5563,6 +5609,16 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                     style: { display: 'flex', alignItems: 'center', gap: 4 },
                     children: [
                       otherYear ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', 'aria-label': `Show ${otherYear}`, style: quiet, onClick: () => setYear(otherYear), children: String(otherYear) }) : null,
+                      music ? jsx('button', {
+                        type: 'button',
+                        className: 'hw-btn hw-sound',
+                        'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
+                        'aria-pressed': sound,
+                        title: sound ? `Mute the ${mood.label} soundtrack` : `Play the ${mood.label} soundtrack`,
+                        style: { color: sound ? c.ink : c.soft, padding: 0 },
+                        onClick: toggleSound,
+                        children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
+                      }) : null,
                       jsx('button', {
                         type: 'button',
                         className: 'hw-btn hw-mono hw-texture',
@@ -5604,6 +5660,25 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
       }) : null,
       gutter >= SIDE_ARROW.room && current > 0 ? jsx(SideArrow, { c, side: 'left', offset: gutter, onClick: () => go(-1) }) : null,
       gutter >= SIDE_ARROW.room && current < last ? jsx(SideArrow, { c, side: 'right', offset: gutter, onClick: () => go(1) }) : null
+    ]
+  })
+}
+
+function SoundIcon({ on, playing }) {
+  return jsxs('svg', {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': true,
+    children: [
+      jsx('path', { d: 'M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z', fill: 'currentColor', stroke: 'none' }),
+      on ? jsx('path', { className: playing ? 'hw-wave' : undefined, d: 'M10.6 5.6a3.4 3.4 0 0 1 0 4.8' }) : jsx('path', { d: 'M10.5 6l3.5 4m0-4l-3.5 4' }),
+      on ? jsx('path', { className: playing ? 'hw-wave hw-wave-2' : undefined, d: 'M12.4 3.8a6 6 0 0 1 0 8.4' }) : null
     ]
   })
 }
