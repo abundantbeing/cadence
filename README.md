@@ -97,7 +97,10 @@ hermes cadence summary --scope all --json
 hermes cadence day 2026-01-15 --json
 hermes cadence wrapped --year 2026 --json
 hermes cadence wrapped --agent scout --json
+hermes cadence wrapped --year 2026 --budget 45 --json
 ```
+
+`--budget SECONDS` reads for at most that long. If the year is not finished, it prints `{"pending": true, "progress": 0.4}` and the next run picks up where it stopped.
 
 `/cadence` in a Hermes session prints the current streak.
 
