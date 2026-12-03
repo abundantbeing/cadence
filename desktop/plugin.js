@@ -4934,7 +4934,7 @@ function VideoMaker({ c, data, colorway, size, handle, texture, onClose }) {
   })
 }
 
-function ShareSlide({ c, data, colorway, setColorway, wide }) {
+function ShareSlide({ c, data, colorway, setColorway, setTexture, wide }) {
   const canvasRef = useRef(null)
   const [layout, setLayout] = useState(() => (CARD_LAYOUTS[readKey(WRAPPED_KEYS.layout, 'bento')] ? readKey(WRAPPED_KEYS.layout, 'bento') : 'bento'))
   const [size, setSize] = useState(() => (CARD_SIZES[readKey(WRAPPED_KEYS.size, 'story')] ? readKey(WRAPPED_KEYS.size, 'story') : 'story'))
@@ -5072,6 +5072,7 @@ function ShareSlide({ c, data, colorway, setColorway, wide }) {
         },
         children: [
           jsx(Swatches, { c, value: colorway, onChange: setColorway }),
+          setTexture ? jsx(Picker, { c, label: 'Style', aside: TEXTURE_ASIDE[c.texture || 'clean'], value: c.texture || 'clean', onChange: setTexture, options: TEXTURES.map(id => [id, TEXTURE_LABEL[id]]) }) : null,
           jsx(Picker, { c, label: 'Layout', aside: CARD_LAYOUTS[layout], value: layout, onChange: value => remember(WRAPPED_KEYS.layout, value, setLayout), options: Object.entries(CARD_LAYOUTS) }),
           jsx(Picker, { c, label: 'Size', aside: spec.detail, value: size, onChange: value => remember(WRAPPED_KEYS.size, value, setSize), options: Object.entries(CARD_SIZES).map(([id, row]) => [id, row.label]) }),
           jsxs('label', {
