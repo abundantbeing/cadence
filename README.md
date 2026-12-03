@@ -38,17 +38,19 @@ The page also has an All profiles and This profile switch. In the all view, each
 
 Your year with Hermes Agent as a story you tap through, then share. Open it from the sidebar, the command palette (Open Hermes Wrapped), or the Hermes Wrapped button on the Cadence page.
 
-![Hermes Wrapped slides: the 2026 opening slide, your sigil, your biggest month and your rhythm](assets/wrapped-slides.jpg)
+![Hermes Wrapped slides in Dither and ASCII: the 2026 opening slide, your sigil, your messages and your archetype](assets/wrapped-slides.jpg)
 
 - Messages, your busiest month and day, the hours you keep, streaks, models and tools
 - GitHub pushes, commits and pull requests your agents shipped
 - How often you thanked Hermes and how often you lost your cool, side by side, with the words you reached for most ("thank you", "what are you doing")
 - Every agent profile counted together, with a pantheon of agents and their badges. Tap the name at the top to see one agent alone
 - An archetype, your ascent from Mortal to Messenger of the Gods, and a sigil drawn from your own numbers
+- Three styles: Dither, ASCII and Clean. Dither and ASCII fields follow your pointer like a lens, ripple where you tap, and dissolve between slides. The year, the big numbers and your sigil are drawn in text art. Pick a style from the button at the top
 - A share studio with bento and poster cards for X, LinkedIn, square, Instagram post and Instagram story, in ten colors. Every card is signed CADENCE · WRAPPED 2026 along the bottom
-- Save video: the whole story as a video with its own soundtrack and transitions, picked to fit your archetype
+- Choose Dither, ASCII or Clean beside Save image and Save video, and the cards and the video follow it
+- Save video: the whole story as a video with its own soundtrack and transitions, picked to fit your archetype. In Dither or ASCII the texture moves through every scene
 
-![Hermes Wrapped share cards: a story poster, an X bento card and an X poster, each signed CADENCE · WRAPPED 2026](assets/wrapped-cards.jpg)
+![Hermes Wrapped share cards: a dithered story poster, an ASCII X bento card and a dithered X poster, each signed CADENCE · WRAPPED 2026](assets/wrapped-cards.jpg)
 
 Tap the right side of the story to go on and the left side to go back, or use the arrows beside it and your arrow keys. It fits Hermes Desktop in the classic and the new design, the web app, and phones.
 
