@@ -4836,6 +4836,128 @@ function scoreVideo(audio, out, plan, t0) {
   impact(t0 + finale.start)
 }
 
+const MUSIC_LEVEL = 0.32
+const MUSIC_AHEAD = 0.6
+const liveMusic = { current: null }
+
+function audioContextClass() {
+  if (typeof AudioContext === 'function') return AudioContext
+  if (typeof webkitAudioContext === 'function') return webkitAudioContext
+  return null
+}
+
+function quietly(promise) {
+  if (promise && typeof promise.catch === 'function') promise.catch(() => undefined)
+}
+
+function createStoryMusic(initialMood) {
+  const Audio = audioContextClass()
+  if (!Audio) return null
+  let mood = initialMood
+  let audio = null
+  let master = null
+  let kit = null
+  let timer = null
+  let next = 0
+  let beatIndex = 0
+  let part = 'intro'
+  let muted = false
+  let held = false
+  let away = false
+  const beat = () => 60 / mood.bpm
+  const live = () => Boolean(audio) && !muted && !held && !away
+  const fade = seconds => {
+    if (!master) return
+    const now = audio.currentTime
+    const target = live() ? MUSIC_LEVEL : 0.0001
+    master.gain.cancelScheduledValues(now)
+    master.gain.setValueAtTime(Math.max(0.0001, master.gain.value || 0.0001), now)
+    master.gain.exponentialRampToValueAtTime(target, now + seconds)
+  }
+  const pump = () => {
+    if (!audio || audio.state !== 'running' || muted || away) return
+    if (next < audio.currentTime) next = audio.currentTime + 0.05
+    while (next < audio.currentTime + MUSIC_AHEAD) {
+      scoreBeat(kit, mood, beatIndex, next, beat(), part)
+      beatIndex += 1
+      next += beat()
+    }
+  }
+  const settle = () => {
+    if (!audio) return
+    if (live()) {
+      quietly(audio.resume())
+      fade(0.8)
+      pump()
+    } else {
+      fade(0.25)
+      setTimeout(() => {
+        if (audio && !live() && audio.state === 'running' && (muted || away)) quietly(audio.suspend())
+      }, 320)
+    }
+  }
+  return {
+    get started() { return Boolean(audio) },
+    get mood() { return mood },
+    start() {
+      muted = false
+      if (!audio) {
+        audio = new Audio()
+        master = audio.createGain()
+        master.gain.value = 0.0001
+        master.connect(audio.destination)
+        kit = scoreKit(audio, master, mood)
+        timer = setInterval(pump, 120)
+        quietly(audio.resume())
+        fade(1.4)
+        pump()
+        return
+      }
+      settle()
+    },
+    setMuted(value) {
+      muted = Boolean(value)
+      settle()
+    },
+    hold(value) {
+      held = Boolean(value)
+      settle()
+    },
+    setAway(value) {
+      away = Boolean(value)
+      settle()
+    },
+    setPart(value) {
+      part = value
+    },
+    setMood(value) {
+      if (!value || value === mood) return
+      mood = value
+      if (!audio) return
+      const old = kit
+      kit = scoreKit(audio, master, mood)
+      setTimeout(() => old.bus.disconnect(), 2000)
+    },
+    cue(kind) {
+      if (!audio || !live() || audio.state !== 'running') return
+      const at = audio.currentTime + 0.03
+      if (kind === 'impact') kit.impact(at + 0.05)
+      else kit.whoosh(at + 0.25)
+    },
+    stop() {
+      if (timer) clearInterval(timer)
+      timer = null
+      if (audio) quietly(audio.close())
+      audio = null
+      master = null
+    }
+  }
+}
+
+function musicPart(key) {
+  return key === 'intro' || key === 'share' ? 'intro' : 'groove'
+}
+
 function nextFrame(callback) {
   if (typeof document !== 'undefined' && document.hidden) setTimeout(callback, 33)
   else requestAnimationFrame(callback)
@@ -4869,7 +4991,17 @@ function videoFileName(data, size, ext) {
   return `hermes-wrapped-${data.year}-${size}.${ext}`
 }
 
-async function recordWrappedVideo({ canvas, data, colorway, size, handle, texture, onTick, cancelled }) {
+async function recordWrappedVideo(options) {
+  const music = liveMusic.current
+  if (music) music.hold(true)
+  try {
+    return await recordVideoTake(options)
+  } finally {
+    if (music) music.hold(false)
+  }
+}
+
+async function recordVideoTake({ canvas, data, colorway, size, handle, texture, onTick, cancelled }) {
   const kind = pickVideoType()
   const Audio = typeof AudioContext === 'function' ? AudioContext : typeof webkitAudioContext === 'function' ? webkitAudioContext : null
   if (!kind || !Audio || typeof canvas.captureStream !== 'function') throw new Error('Video needs a newer version of Hermes on this device')
