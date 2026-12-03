@@ -3932,8 +3932,8 @@ function Swatches({ c, value, onChange }) {
 
 const VIDEO_TRANSITIONS = ['punch', 'wipe', 'glitch', 'iris']
 
-function videoPlan(data, songKey = wrappedSong(data)) {
-  const song = WRAPPED_SONGS[songKey] || WRAPPED_SONGS[defaultSong(data)]
+function videoPlan(data, songKey = wrappedSong()) {
+  const song = WRAPPED_SONGS[songKey] || WRAPPED_SONGS[DEFAULT_SONG]
   const beat = 60 / song.bpm
   const long = 8
   const quick = 4
@@ -4961,21 +4961,11 @@ const WRAPPED_SONGS = {
   }
 }
 
-const SONG_PICKS = {
-  night: 'nocturne',
-  shipper: 'overdrive',
-  polyglot: 'nocturne',
-  marathoner: 'overdrive',
-  seeker: 'nocturne'
-}
+const DEFAULT_SONG = 'overdrive'
 
-function defaultSong(data) {
-  return SONG_PICKS[data && data.archetype && data.archetype.key] || 'overdrive'
-}
-
-function wrappedSong(data) {
+function wrappedSong() {
   const stored = readKey(WRAPPED_KEYS.song, '')
-  return WRAPPED_SONGS[stored] ? stored : defaultSong(data)
+  return WRAPPED_SONGS[stored] ? stored : DEFAULT_SONG
 }
 
 function songTonic(song) {
@@ -5045,7 +5035,7 @@ function quietly(promise) {
 function createStoryMusic(initialSong) {
   const Audio = audioContextClass()
   if (!Audio) return null
-  let song = WRAPPED_SONGS[initialSong] ? initialSong : 'overdrive'
+  let song = WRAPPED_SONGS[initialSong] ? initialSong : DEFAULT_SONG
   let audio = null
   let master = null
   let bank = null
@@ -5687,7 +5677,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     return TEXTURES.includes(stored) ? stored : 'dither'
   })
   const c = { ...palette(colorway), texture }
-  const [song, setSongState] = useState(() => wrappedSong(data))
+  const [song, setSongState] = useState(() => wrappedSong())
   const tune = WRAPPED_SONGS[song]
   const musicRef = useRef(undefined)
   if (musicRef.current === undefined) musicRef.current = createStoryMusic(song)
@@ -6424,7 +6414,7 @@ export const __cadenceHarness = _harness
       WRAPPED_ROUTE,
       DISPLAY_WOFF2,
       WRAPPED_SONGS,
-      SONG_PICKS,
+      DEFAULT_SONG,
       songSheet,
       SCORE_SAMPLES,
       videoPlan,

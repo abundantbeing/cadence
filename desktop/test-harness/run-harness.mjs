@@ -448,6 +448,7 @@ assert(tunes() && tunes().getAttribute('role') === 'menu', 'the sound button ope
 const songRows = tunes().querySelectorAll('[role="menuitemradio"][data-song]')
 assert(songRows.length === 2 && [...songRows].filter(row => row.getAttribute('aria-checked') === 'true').length === 1, 'the song panel lists Overdrive and Nocturne with the playing one checked')
 assert(tunes().querySelector('[data-mute]'), 'the song panel has a mute button')
+assert([...songRows].find(row => row.getAttribute('aria-checked') === 'true').dataset.song === 'overdrive', 'Overdrive plays first')
 const pick = [...songRows].find(row => row.getAttribute('aria-checked') !== 'true')
 fireEvent.click(pick)
 assert(localStorage.getItem('hermes.cadence.wrapped.song') === pick.dataset.song && pick.getAttribute('aria-checked') === 'true', 'picking a song plays it and remembers it')
@@ -553,14 +554,24 @@ assert(otherYearOf(2027, new Date(2027, 5, 2)) === 2026 && otherYearOf(2026, new
 assert(growth({ year: 2026, totals: { messages: 10, previous_year_messages: 4 } }) === null, 'the launch year has nothing to compare against')
 
 // --- Test 11: agents, sigils and badges ---
-const { agentArgs, sigilShape, superlatives, DISPLAY_WOFF2, WRAPPED_SONGS, SONG_PICKS, songSheet, SCORE_SAMPLES, videoPlan, videoSize, pickVideoType, paintVideoFrame } = harness
+const { agentArgs, sigilShape, superlatives, DISPLAY_WOFF2, WRAPPED_SONGS, DEFAULT_SONG, songSheet, SCORE_SAMPLES, videoPlan, videoSize, pickVideoType, paintVideoFrame } = harness
 const engine = await readFile(join(__dirname, '..', '..', 'wrapped.py'), 'utf8')
 const pyBlock = name => engine.slice(engine.indexOf(`${name} = `), engine.indexOf('\n}', engine.indexOf(`${name} = `)) + 2)
 const archetypeKeys = [...pyBlock('ARCHETYPES').matchAll(/^\s+"(\w+)":/gm)].map(match => match[1])
 const pyColorways = [...engine.match(/^COLORWAYS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map(match => match[1])
 assert(archetypeKeys.length >= 10, 'read the archetypes from wrapped.py')
 assert(JSON.stringify(Object.keys(COLORWAYS).sort()) === JSON.stringify([...pyColorways].sort()), 'JS colorways match wrapped.py')
-for (const key of archetypeKeys) assert(WRAPPED_SONGS[SONG_PICKS[key] || 'overdrive'], `a default song for ${key}`)
+assert(DEFAULT_SONG === 'overdrive', 'every Wrapped starts with Overdrive')
+{
+  const kept = localStorage.getItem('hermes.cadence.wrapped.song')
+  for (const stale of [null, 'ascent', 'highlands']) {
+    if (stale === null) localStorage.removeItem('hermes.cadence.wrapped.song')
+    else localStorage.setItem('hermes.cadence.wrapped.song', stale)
+    for (const key of archetypeKeys) assert(videoPlan({ ...wrappedFixture, archetype: { ...wrappedFixture.archetype, key } }).song === WRAPPED_SONGS.overdrive, `${key} starts with Overdrive when the saved song is ${stale}`)
+  }
+  if (kept === null) localStorage.removeItem('hermes.cadence.wrapped.song')
+  else localStorage.setItem('hermes.cadence.wrapped.song', kept)
+}
 assert(JSON.stringify(Object.keys(WRAPPED_SONGS)) === JSON.stringify(['overdrive', 'nocturne']), 'Wrapped offers Overdrive and Nocturne only')
 for (const [name, list] of Object.entries(SCORE_SAMPLES)) {
   for (const [, text] of list) {
