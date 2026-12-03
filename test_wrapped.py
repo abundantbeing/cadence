@@ -290,6 +290,15 @@ class WrappedTests(unittest.TestCase):
         self.assertEqual(report["moments"]["rewinds"], 3)
         self.assertEqual({row["source"] for row in report["platforms"]}, {"desktop", "telegram"})
 
+    def test_mood_reads_the_start_of_a_long_paste(self) -> None:
+        self.store.session("a")
+        moment = datetime(2026, 4, 4, 9)
+        self.store.say("a", moment, "thank you, here is the log " + "line ok\n" * 4000 + " wtf")
+        report = self._run(year=2026)
+        self.assertEqual(report["mood"]["thanks"], 1)
+        self.assertEqual(report["mood"]["mad"], 0)
+        self.assertEqual(report["words"]["longest_message"], 8007)
+
     def test_compressed_summaries_are_not_counted(self) -> None:
         self.store.session("a")
         self.store.conn.execute(
