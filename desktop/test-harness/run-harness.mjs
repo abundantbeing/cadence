@@ -385,7 +385,7 @@ assert(activityCalls.some(args => args[0] === 'wrapped' && !args.includes('--bud
 w6.unmount()
 wrappedMode = 'ok'
 
-// --- Test 8c: the story plays its soundtrack after the first tap, with a mute button ---
+// --- Test 8c: the story plays its soundtrack as soon as it opens, with a mute button ---
 const audioLog = { contexts: [], starts: 0 }
 class FakeAudioContext {
   constructor() {
@@ -400,13 +400,16 @@ class FakeAudioContext {
     return { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime: (v) => this.calls.push(['ramp', v]), cancelScheduledValues() {} }
   }
   node() {
-    return { type: '', buffer: null, frequency: this.param(), gain: this.param(), threshold: this.param(), ratio: this.param(), connect() {}, disconnect() {}, start: () => { audioLog.starts += 1 }, stop() {} }
+    return { type: '', buffer: null, frequency: this.param(), gain: this.param(), threshold: this.param(), ratio: this.param(), Q: this.param(), detune: this.param(), delayTime: this.param(), pan: this.param(), connect() {}, disconnect() {}, start: () => { audioLog.starts += 1 }, stop() {} }
   }
   createGain() { return this.node() }
   createOscillator() { return this.node() }
   createBiquadFilter() { return this.node() }
   createBufferSource() { return this.node() }
   createDynamicsCompressor() { return this.node() }
+  createConvolver() { return this.node() }
+  createDelay() { return this.node() }
+  createStereoPanner() { return this.node() }
   createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) } }
   resume() { this.calls.push(['resume']); this.state = 'running'; return Promise.resolve() }
   suspend() { this.calls.push(['suspend']); this.state = 'suspended'; return Promise.resolve() }
@@ -422,14 +425,13 @@ await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the 
 const soundButton = () => document.querySelector('.hw-sound')
 assert(soundButton() && soundButton().getAttribute('aria-pressed') === 'true', 'a visible sound button shows the music is on')
 assert(soundButton().getAttribute('aria-label') === 'Sound on, mute', 'the sound button says it mutes')
-assert(audioLog.contexts.length === 0, 'no sound plays before the first tap')
+assert(audioLog.contexts.length === 1, 'the soundtrack starts as the story opens, with no tap needed')
+const live = audioLog.contexts[0]
+assert(live.calls.some(([name]) => name === 'resume') && audioLog.starts > 0, 'the soundtrack schedules notes the moment it starts')
 const stage7 = document.querySelector('.hw-stage')
 stage7.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 711, right: 400, bottom: 711 })
 fireEvent.click(stage7, { clientX: 380, clientY: 300 })
 await waitFor(() => assert(document.querySelector('[data-slide="messages"]'), 'the first tap still moves on'))
-assert(audioLog.contexts.length === 1, 'the first tap starts the soundtrack')
-const live = audioLog.contexts[0]
-assert(live.calls.some(([name]) => name === 'resume') && audioLog.starts > 0, 'the soundtrack schedules notes once it starts')
 fireEvent.click(stage7, { clientX: 380, clientY: 300 })
 assert(audioLog.contexts.length === 1, 'later taps reuse the same soundtrack')
 fireEvent.click(soundButton())
@@ -624,6 +626,8 @@ assert(source.includes("children: pickerLabel(data, agent, true) }),") && /key: 
 assert(!/'aria-label': '(Next|Previous) slide',\s*style: \{ position: 'absolute', (left|right): u\(/.test(source) && source.includes('function SideArrow'), 'slide arrows sit beside the story, never on top of it; phones tap instead')
 assert(!/outlineOffset: [1-9]|\.hw-swatch[^{]*\{[^}]*(translate|outline-offset:[1-9])/.test(source), 'swatch rings stay inside the button, so the scrolling studio never clips them')
 assert(!/hw-feather/.test(source) && !/position: 'sticky'/.test(source), 'the share studio has no panel, blur or pinned bar behind its save buttons, so nothing blocks the slide')
+assert(/quietly\(audio\.resume\(\)\)\s*fade\(0\.[1-4]\)\s*kit\.bloom\(audio\.currentTime/.test(source), 'the music is heard within a breath of starting: a short fade and an opening shimmer, never a slow swell')
+assert(/function scoreBeat[\s\S]{0,1200}?choir\(/.test(source) && /const room = audio\.createConvolver\(\)/.test(source) && /function scoreKit[\s\S]*?drop = \(n, at, level, side\)/.test(source), 'the score is a calm, roomy ambient bed: choir pads and falling digital-rain notes in a reverb, not a busy beat')
 assert(/Save video' \}|children: 'Save video'/.test(source) && /background: c\.deep, flex: 1[^\n]*Save video/.test(source), 'the outlined Save video button has its own solid fill over scrolled content')
 assert(!/className: '[^']*\bflex-col\b[^']*\boverflow-y-auto\b[^']*'|className: '[^']*\boverflow-y-auto\b[^']*\bflex-col\b[^']*'/.test(source), 'a scrolling page keeps its flex column inside the scroller, so cards never shrink to nothing when the page runs long')
 for (const banned of ['querySelector', 'getElementById', 'MutationObserver', 'eval(', 'new Function', 'import(', 'innerHTML', '.prototype.']) {
