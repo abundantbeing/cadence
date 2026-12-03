@@ -1,5 +1,5 @@
 import * as sdk from '@hermes/plugin-sdk'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const { Button, host, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, Skeleton, STATUSBAR_AREAS, useQuery } = sdk
@@ -1009,6 +1009,7 @@ const WRAPPED_CSS = `
 .hw-eyebrow{font-family:${MONO_FONT};font-size:calc(var(--u)*2.5);letter-spacing:.16em;text-transform:uppercase}
 .hw-display{font-family:${DISPLAY_FONT};font-weight:700;text-transform:uppercase;line-height:.92;letter-spacing:.01em}
 .hw-body{font-family:${SANS_FONT};font-size:calc(var(--u)*3.7);line-height:1.35}
+.hw-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .hw-mono{font-family:${MONO_FONT}}
 .hw-rise{animation:hw-rise .9s cubic-bezier(.2,.8,.2,1) both}
 .hw-pop{animation:hw-pop .7s cubic-bezier(.2,1.4,.4,1) both}
@@ -1185,6 +1186,708 @@ function Grain({ c }) {
       backgroundImage: `radial-gradient(${rgba(c.ink, 0.12)} 0.6px, transparent 0.7px)`,
       backgroundSize: `${u(1.6)} ${u(1.6)}`
     }
+  })
+}
+
+const DITHER_MODES = { flow: 0, rays: 1, rings: 2, waves: 3, orbit: 4, ridge: 5, rain: 6, bloom: 7, orb: 8 }
+const DITHER_RIPPLES = 4
+const TEXTURES = ['dither', 'ascii', 'clean']
+const TEXTURE_LABEL = { dither: 'Dither', ascii: 'ASCII', clean: 'Clean' }
+const SLIDE_FIELD = {
+  intro: ['orb', 1], messages: ['rings', 0.85], calendar: ['waves', 0.6], rhythm: ['waves', 0.7], streak: ['rain', 0.75],
+  models: ['flow', 0.55], tools: ['rain', 0.6], shipping: ['ridge', 0.6], agentic: ['orbit', 0.6], mood: ['bloom', 0.7],
+  words: ['flow', 0.5], projects: ['flow', 0.55], moments: ['waves', 0.6], pantheon: ['orbit', 0.5], sigil: ['rings', 0.45],
+  archetype: ['bloom', 0.95], ascent: ['ridge', 0.85], share: ['flow', 0.45]
+}
+
+const DITHER_VERTEX = `
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`
+
+const DITHER_FRAGMENT = `
+precision mediump float;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uMode;
+uniform float uAmount;
+uniform float uRaw;
+uniform vec3 uPointer;
+uniform vec4 uRipples[${DITHER_RIPPLES}];
+uniform vec3 uC0;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+
+float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float bayer8(vec2 a) { return bayer4(0.5 * a) * 0.25 + bayer2(a); }
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 s = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), s.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), s.x), s.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return v;
+}
+
+float field(vec2 uv, float t) {
+  float aspect = uRes.x / uRes.y;
+  vec2 p = vec2(uv.x * aspect, uv.y);
+  float v = 0.0;
+  if (uMode < 0.5) {
+    vec2 w = vec2(fbm(p * 2.2 + t * 0.05), fbm(p * 2.2 - t * 0.04 + 4.0));
+    v = fbm(p * 2.6 + w * 1.6 + t * 0.03);
+    v = smoothstep(0.34, 0.86, v) * (0.45 + 0.55 * uv.y);
+  } else if (uMode < 1.5) {
+    vec2 d = p - vec2(0.5 * aspect, 1.12);
+    float ang = atan(d.x, -d.y);
+    float r = length(d);
+    float beams = pow(0.5 + 0.5 * cos(ang * 22.0 + t * 0.12 + fbm(vec2(ang * 3.0, t * 0.1)) * 2.0), 5.0);
+    v = beams * smoothstep(1.45, 0.1, r) * 0.85 + 0.5 * smoothstep(0.7, 0.0, r);
+  } else if (uMode < 2.5) {
+    vec2 d = p - vec2(0.5 * aspect, 0.5);
+    float r = length(d);
+    v = pow(0.5 + 0.5 * sin(r * 30.0 - t * 1.1 + fbm(d * 4.0) * 3.0), 3.0) * smoothstep(0.9, 0.05, r) * 0.9;
+  } else if (uMode < 3.5) {
+    float y = uv.y + 0.06 * sin(p.x * 5.0 + t * 0.5) + 0.05 * fbm(p * 3.0 + t * 0.1);
+    v = pow(0.5 + 0.5 * sin(y * 40.0 - t * 0.8), 4.0) * smoothstep(0.25, 1.0, uv.y) * (0.6 + 0.4 * fbm(p * 2.0 - t * 0.05));
+  } else if (uMode < 4.5) {
+    vec2 d = p - vec2(0.5 * aspect, 0.48);
+    float r = length(d);
+    float ang = atan(d.y, d.x) + 2.6 / (r + 0.25) - t * 0.22;
+    v = pow(0.5 + 0.5 * cos(ang * 5.0 + fbm(d * 3.0 + t * 0.05) * 4.0), 2.0) * smoothstep(1.0, 0.1, r) * 0.85;
+    v += 0.45 * smoothstep(0.2, 0.0, r);
+  } else if (uMode < 5.5) {
+    float ridge = 0.0;
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      float h = 0.16 + fi * 0.09 + 0.15 * fbm(vec2(p.x * (1.4 + fi * 0.6) + fi * 7.0 + t * 0.02 * (fi + 1.0), fi));
+      ridge = max(ridge, step(1.0 - uv.y, h) * (0.95 - fi * 0.2));
+    }
+    v = ridge * (0.45 + 0.55 * fbm(p * 6.0)) + 0.22 * smoothstep(0.5, 1.0, uv.y);
+  } else if (uMode < 6.5) {
+    float col = floor(p.x * 44.0);
+    float speed = 0.25 + hash(vec2(col, 1.0)) * 0.6;
+    float head = fract(hash(vec2(col, 2.0)) + t * speed * 0.16);
+    float trail = fract(head - uv.y);
+    v = pow(1.0 - trail, 9.0) * step(0.4, hash(vec2(col, 3.0))) * 0.95;
+    v += 0.2 * fbm(p * 3.0 + t * 0.04);
+  } else if (uMode < 7.5) {
+    vec2 d = p - vec2(0.5 * aspect, 0.5);
+    float r = length(d);
+    float petals = 0.5 + 0.5 * cos(atan(d.y, d.x) * 12.0 + t * 0.2 + fbm(d * 5.0) * 2.0);
+    v = smoothstep(0.7, 0.0, r) * (0.3 + 0.7 * petals * smoothstep(0.0, 0.5, r)) * (0.75 + 0.25 * sin(t * 0.9 - r * 12.0));
+  } else {
+    float radius = 0.36 * min(aspect, 1.0) + 0.012 * sin(t * 0.7);
+    vec2 d = (p - vec2(0.5 * aspect, 0.36)) / radius;
+    float r2 = dot(d, d);
+    vec2 aim = vec2((uPointer.x - 0.5) * 1.6, (0.36 - uPointer.y) * 1.6) * uPointer.z + vec2(cos(t * 0.3), sin(t * 0.23)) * 0.55 * (1.0 - uPointer.z);
+    vec3 light = normalize(vec3(aim.x - 0.35, aim.y + 0.45, 0.8));
+    if (r2 < 1.0) {
+      vec3 n = vec3(d.x, -d.y, sqrt(1.0 - r2));
+      float shade = max(0.0, dot(n, light));
+      float bands = 0.06 * sin((n.y + 0.08 * fbm(n.xy * 3.0 + t * 0.1)) * 26.0 + t * 0.6);
+      v = pow(shade, 1.4) * 0.95 + 0.08 + bands;
+    } else {
+      float halo = smoothstep(1.9, 1.0, sqrt(r2));
+      v = halo * 0.22 * (0.6 + 0.4 * fbm(p * 5.0 + t * 0.1));
+      v += 0.25 * pow(0.5 + 0.5 * cos(atan(d.x, -d.y) * 22.0 + t * 0.1), 6.0) * smoothstep(3.2, 1.2, sqrt(r2));
+    }
+  }
+  return v;
+}
+
+void main() {
+  vec2 frag = gl_FragCoord.xy;
+  vec2 uv = frag / uRes;
+  uv.y = 1.0 - uv.y;
+  float aspect = uRes.x / uRes.y;
+  vec2 here = vec2(uv.x * aspect, uv.y);
+  vec2 point = vec2(uPointer.x * aspect, uPointer.y);
+  vec2 toPoint = here - point;
+  float near = exp(-dot(toPoint, toPoint) * 22.0) * uPointer.z;
+  vec2 bent = uv - normalize(toPoint + 1e-4) * near * 0.07 * vec2(1.0 / aspect, 1.0);
+  float v = field(bent, uTime) * uAmount;
+  v += near * 0.6;
+  for (int i = 0; i < ${DITHER_RIPPLES}; i++) {
+    vec4 rp = uRipples[i];
+    float age = uTime - rp.z;
+    if (rp.w > 0.0 && age >= 0.0 && age < 1.8) {
+      float dist = length(here - vec2(rp.x * aspect, rp.y));
+      float ring = exp(-pow((dist - age * 0.7) * 16.0, 2.0));
+      v += ring * rp.w * (1.0 - age / 1.8);
+    }
+  }
+  v = clamp(v, 0.0, 1.0);
+  if (uRaw > 0.5) { gl_FragColor = vec4(v, v, v, 1.0); return; }
+  float level = v * 3.0 + bayer8(frag) - 0.5;
+  vec3 color = uC0;
+  if (level >= 2.5) color = uC3;
+  else if (level >= 1.5) color = uC2;
+  else if (level >= 0.5) color = uC1;
+  gl_FragColor = vec4(color, 1.0);
+}
+`
+
+const BAYER8 = (() => {
+  const out = new Float32Array(64)
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) {
+      let v = 0
+      for (let bit = 0; bit < 3; bit += 1) {
+        const bx = (x >> bit) & 1
+        const by = (y >> bit) & 1
+        v += [0, 2, 3, 1][(by << 1) | bx] << (2 * (2 - bit))
+      }
+      out[y * 8 + x] = (v + 0.5) / 64
+    }
+  }
+  return out
+})()
+
+function bayerAt(x, y) {
+  return BAYER8[(y & 7) * 8 + (x & 7)]
+}
+
+function rgb01(hex) {
+  const value = String(hex).replace('#', '')
+  const n = parseInt(value.length === 3 ? value.split('').map(ch => ch + ch).join('') : value.slice(0, 6), 16) || 0
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+
+function mixHex(a, b, t) {
+  const x = rgb01(a)
+  const y = rgb01(b)
+  const to = v => Math.round(v * 255).toString(16).padStart(2, '0')
+  return `#${x.map((v, i) => to(v + (y[i] - v) * t)).join('')}`
+}
+
+function ditherRamp(c) {
+  if (c.light) return [c.bg, mixHex(c.bg, c.deep, 0.95), mixHex(c.bg, c.accent, 0.22), mixHex(c.bg, c.accent, 0.5)]
+  const top = c.glow || c.accent
+  return [c.deep, mixHex(c.deep, c.bg, 0.9), mixHex(c.bg, top, 0.3), mixHex(c.bg, top, 0.62)]
+}
+
+function createPointer() {
+  return { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, cx: -1e4, cy: -1e4, scx: -1e4, scy: -1e4, power: 0, target: 0, ripples: [], clock: 0, stamp: 0 }
+}
+
+function trackPointer(pointer, event, node) {
+  const rect = node.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  pointer.tx = (event.clientX - rect.left) / rect.width
+  pointer.ty = (event.clientY - rect.top) / rect.height
+  pointer.cx = event.clientX
+  pointer.cy = event.clientY
+  if (pointer.scx < -1e3) { pointer.scx = pointer.cx; pointer.scy = pointer.cy }
+  pointer.target = 1
+}
+
+function leavePointer(pointer) {
+  pointer.target = 0
+}
+
+function dropRipple(pointer, event, node) {
+  trackPointer(pointer, event, node)
+  pointer.ripples = [...pointer.ripples, { x: pointer.tx, y: pointer.ty, at: pointer.clock, power: 1 }].slice(-DITHER_RIPPLES)
+}
+
+function stepPointer(pointer, now) {
+  const dt = Math.min(0.1, pointer.stamp ? (now - pointer.stamp) / 1000 : 0.016)
+  if (dt <= 0) return
+  pointer.stamp = now
+  const ease = 1 - Math.pow(0.0008, dt)
+  pointer.x += (pointer.tx - pointer.x) * ease
+  pointer.y += (pointer.ty - pointer.y) * ease
+  pointer.scx += (pointer.cx - pointer.scx) * ease
+  pointer.scy += (pointer.cy - pointer.scy) * ease
+  pointer.power += (pointer.target - pointer.power) * (1 - Math.pow(0.03, dt))
+}
+
+function compileDither(gl) {
+  const make = (type, source) => {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'shader')
+    return shader
+  }
+  const program = gl.createProgram()
+  gl.attachShader(program, make(gl.VERTEX_SHADER, DITHER_VERTEX))
+  gl.attachShader(program, make(gl.FRAGMENT_SHADER, DITHER_FRAGMENT))
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'link')
+  gl.useProgram(program)
+  const buffer = gl.createBuffer()
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+  const pos = gl.getAttribLocation(program, 'aPos')
+  gl.enableVertexAttribArray(pos)
+  gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0)
+  const at = name => gl.getUniformLocation(program, name)
+  return {
+    res: at('uRes'), time: at('uTime'), mode: at('uMode'), amount: at('uAmount'), raw: at('uRaw'), pointer: at('uPointer'),
+    ripples: at('uRipples'), colors: [at('uC0'), at('uC1'), at('uC2'), at('uC3')]
+  }
+}
+
+function fieldValue(mode, u, v, aspect, t) {
+  const px = u * aspect
+  if (mode === DITHER_MODES.rays) {
+    const dx = px - 0.5 * aspect
+    const dy = v - 1.12
+    const r = Math.hypot(dx, dy)
+    return Math.pow(0.5 + 0.5 * Math.cos(Math.atan2(dx, -dy) * 22 + t * 0.12), 5) * Math.max(0, 1 - r / 1.45) * 0.85 + 0.5 * Math.max(0, 1 - r / 0.7)
+  }
+  if (mode === DITHER_MODES.rings || mode === DITHER_MODES.bloom) {
+    const r = Math.hypot(px - 0.5 * aspect, v - 0.5)
+    return Math.pow(0.5 + 0.5 * Math.sin(r * 30 - t * 1.1), 3) * Math.max(0, 1 - r / 0.9) * 0.9
+  }
+  if (mode === DITHER_MODES.waves || mode === DITHER_MODES.ridge) return Math.pow(0.5 + 0.5 * Math.sin((v + 0.06 * Math.sin(px * 5 + t * 0.5)) * 40 - t * 0.8), 4) * Math.max(0, (v - 0.25) / 0.75)
+  if (mode === DITHER_MODES.orbit) {
+    const dx = px - 0.5 * aspect
+    const dy = v - 0.48
+    const r = Math.hypot(dx, dy)
+    return Math.pow(0.5 + 0.5 * Math.cos((Math.atan2(dy, dx) + 2.6 / (r + 0.25) - t * 0.22) * 5), 2) * Math.max(0, 1 - r) * 0.85
+  }
+  if (mode === DITHER_MODES.orb) {
+    const radius = 0.36 * Math.min(aspect, 1)
+    const dx = (px - 0.5 * aspect) / radius
+    const dy = (v - 0.36) / radius
+    const r2 = dx * dx + dy * dy
+    if (r2 >= 1) return Math.max(0, 1.9 - Math.sqrt(r2)) * 0.2
+    const shade = Math.max(0, -dx * 0.35 - dy * 0.5 + Math.sqrt(1 - r2) * 0.8)
+    return Math.pow(shade, 1.4) * 0.95 + 0.08
+  }
+  const wave = Math.sin(px * 7 + t * 0.6) * Math.cos(v * 6 - t * 0.4)
+  return Math.max(0, (0.5 + 0.5 * wave) * (0.4 + 0.6 * v) - 0.25)
+}
+
+function fieldAt(pointer, mode, amount, u, v, aspect, t) {
+  const dx = (u - pointer.x) * aspect
+  const dy = v - pointer.y
+  let value = fieldValue(mode, u, v, aspect, t) * amount + Math.exp(-(dx * dx + dy * dy) * 22) * pointer.power * 0.6
+  for (const r of pointer.ripples) {
+    const age = t - r.at - 3.7
+    if (age < 0 || age > 1.8) continue
+    const dist = Math.hypot((u - r.x) * aspect, v - r.y)
+    value += Math.exp(-Math.pow((dist - age * 0.7) * 16, 2)) * r.power * (1 - age / 1.8)
+  }
+  return Math.min(1, Math.max(0, value))
+}
+
+const ASCII_RAMP = ' .\'`:-~=+*cxs#%@'
+const ASCII_FIELD_RAMP = '  ..::-=+*#%@'
+const ASCII_NOISE = '01<>/\\|[]{}#%&*+=-'
+
+function DitherField({ c, mode = 'flow', amount = 0.8, pointer, texture = 'dither' }) {
+  const ref = useRef(null)
+  const live = useRef(null)
+  const redraw = useRef(null)
+  live.current = { mode: DITHER_MODES[mode] || 0, amount, ramp: ditherRamp(c), ink: c.ink, accent: c.accent, light: Boolean(c.light) }
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas || texture === 'clean' || typeof requestAnimationFrame !== 'function') return undefined
+    const own = pointer || createPointer()
+    const calm = reducedMotion()
+    const ascii = texture === 'ascii'
+    const source = ascii ? document.createElement('canvas') : canvas
+    let gl = null
+    let uniforms = null
+    try {
+      gl = source.getContext('webgl', { antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: ascii, powerPreference: 'low-power' })
+      if (gl) uniforms = compileDither(gl)
+    } catch {
+      gl = null
+      uniforms = null
+    }
+    const paint = ascii || !uniforms ? canvas.getContext('2d') : null
+    if (!uniforms && !paint) return undefined
+    let image = null
+    let pixels = null
+    let frame = 0
+    let width = 0
+    let height = 0
+    let tick = 0
+    const size = () => {
+      const rect = canvas.getBoundingClientRect()
+      if (ascii) {
+        const dpr = Math.min(2, window.devicePixelRatio || 1)
+        const cell = Math.max(7, rect.width / 46)
+        const w = Math.max(8, Math.round(rect.width / cell))
+        const h = Math.max(8, Math.round(rect.height / (cell * 1.6)))
+        const pw = Math.max(1, Math.round(rect.width * dpr))
+        const ph = Math.max(1, Math.round(rect.height * dpr))
+        if (w !== width || h !== height || canvas.width !== pw || canvas.height !== ph) {
+          width = w
+          height = h
+          canvas.width = pw
+          canvas.height = ph
+          if (uniforms) {
+            source.width = w
+            source.height = h
+            gl.viewport(0, 0, w, h)
+            pixels = new Uint8Array(w * h * 4)
+          }
+        }
+        return
+      }
+      const pixel = uniforms ? 3 : 6
+      const w = Math.max(8, Math.round(rect.width / pixel))
+      const h = Math.max(8, Math.round(rect.height / pixel))
+      if (w !== width || h !== height) {
+        width = w
+        height = h
+        canvas.width = w
+        canvas.height = h
+        if (paint) image = paint.createImageData(w, h)
+        if (uniforms) gl.viewport(0, 0, w, h)
+      }
+    }
+    const renderGl = (t, raw) => {
+      const { mode: m, amount: a, ramp } = live.current
+      gl.uniform2f(uniforms.res, width, height)
+      gl.uniform1f(uniforms.time, t)
+      gl.uniform1f(uniforms.mode, m)
+      gl.uniform1f(uniforms.amount, a)
+      gl.uniform1f(uniforms.raw, raw ? 1 : 0)
+      gl.uniform3f(uniforms.pointer, own.x, own.y, own.power)
+      const ripples = new Float32Array(DITHER_RIPPLES * 4)
+      own.ripples.forEach((r, i) => ripples.set([r.x, r.y, r.at + 3.7, r.power], i * 4))
+      gl.uniform4fv(uniforms.ripples, ripples)
+      ramp.forEach((hex, i) => gl.uniform3fv(uniforms.colors[i], rgb01(hex)))
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+    const renderSoft = t => {
+      const { mode: m, amount: a, ramp } = live.current
+      const data = image.data
+      const aspect = width / height
+      const colors = ramp.map(hex => rgb01(hex).map(v => Math.round(v * 255)))
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const value = fieldAt(own, m, a, x / width, y / height, aspect, t)
+          const rgb = colors[Math.max(0, Math.min(3, Math.floor(value * 3 + bayerAt(x, y))))]
+          const i = (y * width + x) * 4
+          data[i] = rgb[0]
+          data[i + 1] = rgb[1]
+          data[i + 2] = rgb[2]
+          data[i + 3] = 255
+        }
+      }
+      paint.putImageData(image, 0, 0)
+    }
+    const renderAscii = (t, now) => {
+      const { mode: m, amount: a, ramp, ink, accent, light } = live.current
+      if (uniforms) {
+        renderGl(t, true)
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      }
+      const W = canvas.width
+      const H = canvas.height
+      const cw = W / width
+      const ch = H / height
+      paint.fillStyle = ramp[0]
+      paint.fillRect(0, 0, W, H)
+      paint.font = `600 ${ch * 0.86}px ${MONO_FONT}`
+      paint.textAlign = 'center'
+      paint.textBaseline = 'middle'
+      const tones = light ? [rgba(ink, 0.14), rgba(ink, 0.26), rgba(accent, 0.42), rgba(accent, 0.68)] : [rgba(ink, 0.12), rgba(ink, 0.22), rgba(accent, 0.4), rgba(accent, 0.72)]
+      const buckets = [[], [], [], []]
+      const aspect = width / height
+      const flick = Math.floor(now / 110)
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const value = uniforms ? pixels[((height - 1 - y) * width + x) * 4] / 255 : fieldAt(own, m, a, x / width, y / height, aspect, t)
+          if (value < 0.06) continue
+          const hot = value > 0.82 && ((x * 31 + y * 17 + flick) % 23 === 0)
+          const glyph = hot ? ASCII_NOISE[(x * 7 + y * 13 + flick) % ASCII_NOISE.length] : ASCII_FIELD_RAMP[Math.min(ASCII_FIELD_RAMP.length - 1, Math.floor(value * ASCII_FIELD_RAMP.length))]
+          if (glyph === ' ') continue
+          const tone = value > 0.7 ? 3 : value > 0.45 ? 2 : value > 0.22 ? 1 : 0
+          buckets[tone].push(glyph, (x + 0.5) * cw, (y + 0.5) * ch)
+        }
+      }
+      buckets.forEach((list, tone) => {
+        paint.fillStyle = tones[tone]
+        for (let k = 0; k < list.length; k += 3) paint.fillText(list[k], list[k + 1], list[k + 2])
+      })
+    }
+    const draw = now => {
+      stepPointer(own, now)
+      if (ascii && !calm && tick && now - tick < 45) { frame = requestAnimationFrame(draw); return }
+      if (!calm) own.clock += Math.min(0.1, tick ? (now - tick) / 1000 : 0.016)
+      tick = now
+      size()
+      const t = own.clock + 3.7
+      if (ascii) renderAscii(t, now)
+      else if (uniforms) renderGl(t, false)
+      else renderSoft(t)
+      if (!calm && !document.hidden) frame = requestAnimationFrame(draw)
+    }
+    redraw.current = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    const wake = () => {
+      cancelAnimationFrame(frame)
+      if (!document.hidden) { tick = 0; frame = requestAnimationFrame(draw) }
+    }
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      redraw.current = null
+      cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', wake)
+      const lose = gl && gl.getExtension('WEBGL_lose_context')
+      if (lose) lose.loseContext()
+    }
+  }, [pointer, texture])
+  useEffect(() => {
+    if (reducedMotion() && redraw.current) redraw.current()
+  }, [mode, amount, c.key])
+  if (texture === 'clean') return null
+  return jsx('canvas', {
+    ref,
+    'aria-hidden': true,
+    className: 'hw-dither',
+    'data-texture': texture,
+    style: { position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', imageRendering: texture === 'ascii' ? 'auto' : 'pixelated' }
+  }, texture)
+}
+
+const SCRAMBLE_GLYPHS = '#%&@$*+=-/\\<>[]{}01'
+
+function scrambled(text, settled, rand) {
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (i < settled || /\s/.test(ch)) out += ch
+    else out += SCRAMBLE_GLYPHS[Math.floor(rand() * SCRAMBLE_GLYPHS.length)]
+  }
+  return out
+}
+
+function Scramble({ text, ms = 0, duration = 650 }) {
+  const value = String(text)
+  const [shown, setShown] = useState(() => (reducedMotion() ? value : scrambled(value, 0, Math.random)))
+  useEffect(() => {
+    if (reducedMotion() || typeof requestAnimationFrame !== 'function') {
+      setShown(value)
+      return undefined
+    }
+    let frame = 0
+    let started = 0
+    let tick = 0
+    const run = now => {
+      if (!started) started = now + ms
+      const t = (now - started) / duration
+      if (t >= 1) { setShown(value); return }
+      if (t >= 0 && now - tick > 45) {
+        tick = now
+        setShown(scrambled(value, Math.floor(t * value.length), Math.random))
+      }
+      frame = requestAnimationFrame(run)
+    }
+    frame = requestAnimationFrame(run)
+    return () => cancelAnimationFrame(frame)
+  }, [value, ms, duration])
+  if (shown === value) return value
+  return jsxs('span', {
+    className: 'hw-scramble',
+    style: { position: 'relative', display: 'inline-block' },
+    children: [
+      jsx('span', { style: { visibility: 'hidden' }, children: value }),
+      jsx('span', { 'aria-hidden': true, style: { position: 'absolute', left: 0, top: 0, right: 0, whiteSpace: 'pre', overflow: 'hidden' }, children: shown })
+    ]
+  })
+}
+
+function asciiCells(source, cols, rows) {
+  const big = document.createElement('canvas')
+  big.width = cols * 4
+  big.height = rows * 4
+  const art = big.getContext('2d')
+  const probe = document.createElement('canvas')
+  probe.width = cols
+  probe.height = rows
+  const ctx = probe.getContext('2d', { willReadFrequently: true })
+  if (!ctx || !art) return null
+  art.fillStyle = '#000'
+  art.fillRect(0, 0, big.width, big.height)
+  source(art, big.width, big.height)
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(big, 0, 0, cols, rows)
+  const pixels = ctx.getImageData(0, 0, cols, rows).data
+  const out = new Float32Array(cols * rows)
+  let peak = 0
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = (pixels[i * 4] * 0.3 + pixels[i * 4 + 1] * 0.59 + pixels[i * 4 + 2] * 0.11) / 255
+    peak = Math.max(peak, out[i])
+  }
+  if (peak > 0) for (let i = 0; i < out.length; i += 1) out[i] = Math.pow(out[i] / peak, 0.6)
+  return out
+}
+
+function textSource(text, family = DISPLAY_FONT, weight = 700) {
+  return (ctx, w, h) => {
+    ctx.fillStyle = '#fff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const size = fitFont(ctx, text, w * 0.96, h * 0.92, family, weight)
+    ctx.font = `${weight} ${size}px ${family}`
+    ctx.fillText(text, w / 2, h * 0.54)
+  }
+}
+
+function sigilSource(data) {
+  const white = { ...palette('mono'), ink: '#ffffff', accent: '#ffffff', soft: '#ffffff', faint: 'rgba(255,255,255,0.5)', ghost: 'rgba(255,255,255,0.3)', chips: ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff'] }
+  return (ctx, w, h) => paintSigil(ctx, white, data, w / 2, h / 2, Math.min(w, h * 1.9) * 0.46)
+}
+
+function useAsciiSource(make, token) {
+  const ref = useRef(null)
+  if (!ref.current || ref.current.token !== token) ref.current = { token, source: make() }
+  return ref.current.source
+}
+
+function AsciiArt({ c, source, cols = 64, aspect = 1, pointer, reveal = 1400, label, style }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas || typeof requestAnimationFrame !== 'function') return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+    const own = pointer || createPointer()
+    const calm = reducedMotion()
+    const rect = canvas.getBoundingClientRect()
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    const W = Math.max(1, Math.round(rect.width * dpr))
+    const H = Math.max(1, Math.round(rect.height * dpr))
+    canvas.width = W
+    canvas.height = H
+    const cell = W / cols
+    const rows = Math.max(1, Math.round(H / (cell * 1.5)))
+    const cellH = H / rows
+    const lum = asciiCells(source, cols, rows * 2)
+    if (!lum) return undefined
+    const sample = (x, y) => Math.max(lum[(y * 2) * cols + x], lum[(y * 2 + 1) * cols + x])
+    const seeds = new Float32Array(cols * rows).map(() => Math.random())
+    const tones = [rgba(c.ink, 0.2), rgba(c.ink, 0.5), c.ink, c.accent]
+    let frame = 0
+    let start = 0
+    let tick = 0
+    const draw = now => {
+      stepPointer(own, now)
+      if (!start) start = now
+      if (!calm && tick && now - tick < 33) { frame = requestAnimationFrame(draw); return }
+      tick = now
+      const p = calm ? 1 : Math.min(1, (now - start) / reveal)
+      const box = canvas.getBoundingClientRect()
+      const px = box.width ? ((own.scx - box.left) / box.width) * W : -1e4
+      const py = box.height ? ((own.scy - box.top) / box.height) * H : -1e4
+      const reach = Math.max(W, H) * 0.22
+      ctx.clearRect(0, 0, W, H)
+      ctx.font = `700 ${cellH * 0.9}px ${MONO_FONT}`
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'center'
+      const buckets = [[], [], [], []]
+      const flick = Math.floor(now / 70)
+      for (let y = 0; y < rows; y += 1) {
+        for (let x = 0; x < cols; x += 1) {
+          const i = y * cols + x
+          const open = p * 1.3 - Math.abs(x / cols - 0.5) * 0.7 - seeds[i] * 0.3
+          if (open <= 0) continue
+          const cx = (x + 0.5) * cell
+          const cy = (y + 0.5) * cellH
+          const near = calm ? 0 : Math.max(0, 1 - Math.hypot(cx - px, cy - py) / reach) * own.power
+          const v = Math.min(1, sample(x, y) + near * 0.22)
+          if (v < 0.07) continue
+          const shake = open < 0.22 || (near > 0.2 && seeds[(i + flick) % seeds.length] < near * 0.85)
+          const ch = shake
+            ? ASCII_NOISE[Math.floor(seeds[(i * 7 + flick) % seeds.length] * ASCII_NOISE.length)]
+            : ASCII_RAMP[Math.min(ASCII_RAMP.length - 1, Math.floor(v * ASCII_RAMP.length))]
+          if (ch === ' ') continue
+          const tone = near > 0.35 || v > 0.86 ? 3 : v > 0.5 ? 2 : v > 0.22 ? 1 : 0
+          buckets[tone].push(ch, cx, cy)
+        }
+      }
+      buckets.forEach((list, tone) => {
+        ctx.fillStyle = tones[tone]
+        for (let k = 0; k < list.length; k += 3) ctx.fillText(list[k], list[k + 1], list[k + 2])
+      })
+      if (!calm && !document.hidden) frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [c.key, cols, source, pointer, reveal])
+  return jsxs('div', {
+    className: 'hw-ascii',
+    style: { position: 'relative', width: '100%', aspectRatio: String(aspect), ...style },
+    children: [
+      jsx('canvas', { ref, 'aria-hidden': true, style: { display: 'block', position: 'absolute', inset: 0, width: '100%', height: '100%' } }),
+      label ? jsx('span', { className: 'hw-sr', children: label }) : null
+    ]
+  })
+}
+
+function DitherWipe({ c, run }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const canvas = ref.current
+    if (!canvas || !run || !run.id || reducedMotion() || typeof requestAnimationFrame !== 'function') return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+    const rect = canvas.getBoundingClientRect()
+    const w = Math.max(8, Math.round(rect.width / 6))
+    const h = Math.max(8, Math.round(rect.height / 6))
+    canvas.width = w
+    canvas.height = h
+    const image = ctx.createImageData(w, h)
+    const base = rgb01(c.deep).map(v => Math.round(v * 255))
+    const edge = rgb01(c.accent).map(v => Math.round(v * 255))
+    const forward = run.dir >= 0
+    const origin = run.origin || null
+    let frame = 0
+    let start = 0
+    const draw = now => {
+      if (!start) start = now
+      const p = Math.min(1, (now - start) / 520)
+      const front = p * 1.2 - 0.1
+      const data = image.data
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const along = origin ? Math.min(1, Math.hypot(x / w - origin[0], (y / h - origin[1]) * (h / w)) * 1.15) : forward ? x / w : 1 - x / w
+          const gate = bayerAt(x, y) * 0.5 + along * 0.5
+          const i = (y * w + x) * 4
+          const gap = gate - front
+          const rgb = gap < 0.06 ? edge : base
+          data[i] = rgb[0]
+          data[i + 1] = rgb[1]
+          data[i + 2] = rgb[2]
+          data[i + 3] = gap > 0 ? 255 : 0
+        }
+      }
+      ctx.putImageData(image, 0, 0)
+      if (p < 1) frame = requestAnimationFrame(draw)
+      else ctx.clearRect(0, 0, w, h)
+    }
+    draw(performance.now())
+    return () => {
+      cancelAnimationFrame(frame)
+      ctx.clearRect(0, 0, w, h)
+    }
+  }, [run && run.id])
+  return jsx('canvas', {
+    ref,
+    'aria-hidden': true,
+    style: { position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', imageRendering: 'pixelated', zIndex: 1 }
   })
 }
 
