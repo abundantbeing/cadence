@@ -765,5 +765,39 @@ for (const fixture of [wrappedFixture, weekendHeavy, { ...wrappedFixture, year: 
 assert(skips.has(1) && skips.has(2), 'weekday-heavy years get a ring, weekend-heavy years get a star')
 
 assert(reactWarnings.length === 0, `React list keys must be unique and present:\n${[...new Set(reactWarnings)].join('\n')}`)
+let rootWidth = 1280
+Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get() { return this.classList && this.classList.contains('hw-root') ? rootWidth : 0 }
+})
+document.body.innerHTML = '<div id="railView"></div>'
+localStorage.clear()
+clearQueryCache()
+const railView = render(h(WrappedPage), { container: document.getElementById('railView') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the story opens beside its controls'))
+const railBox = document.querySelector('.hw-rail')
+assert(railBox && railBox.getAttribute('role') === 'toolbar', 'on a wide window the controls sit in a rail beside the story')
+const railIds = Array.from(railBox.querySelectorAll('button')).map(b => b.getAttribute('data-rail'))
+for (const id of ['agents', 'texture', 'colorway', 'play', 'share', ...(window.AudioContext ? ['sound'] : [])]) assert(railIds.includes(id), `the rail has ${id}`)
+const railStage = document.querySelector('.hw-stage')
+const stageButtons = Array.from(railStage.querySelectorAll('button')).filter(b => !/^Go to slide/.test(b.getAttribute('aria-label') || ''))
+assert(stageButtons.length === 1 && stageButtons[0].getAttribute('aria-label') === 'Close Hermes Wrapped', `only the close button stays on the slide: ${stageButtons.map(b => b.getAttribute('aria-label')).join(', ')}`)
+assert(!railStage.contains(railBox), 'the rail sits outside the slide, so tapping it never turns a page')
+fireEvent.click(railBox.querySelector('[data-rail="agents"]'))
+assert(screen.getByRole('menu', { name: 'Choose an agent' }), 'the rail opens the agent menu')
+fireEvent.click(screen.getByRole('menuitem', { name: /Combine machines/ }))
+await screen.findByRole('dialog', { name: 'Combine machines' })
+assert(railStage.contains(screen.getByRole('dialog', { name: 'Combine machines' })), 'Combine machines still opens in the middle of the story')
+railView.unmount()
+rootWidth = 500
+document.body.innerHTML = '<div id="phoneView"></div>'
+clearQueryCache()
+const phoneView = render(h(WrappedPage), { container: document.getElementById('phoneView') })
+await waitFor(() => assert(document.querySelector('[data-slide="intro"]'), 'the story opens on a phone'))
+assert(!document.querySelector('.hw-rail'), 'a phone has no room beside the story, so no rail')
+assert(screen.getByRole('button', { name: /^Showing / }) && document.querySelector('.hw-stage .hw-texture'), 'a phone keeps the controls in the top bar')
+phoneView.unmount()
+rootWidth = 1280
+
 console.log('cadence desktop harness: ok')
 console.log('activity call patterns (sample):', JSON.stringify(activityCalls.slice(0, 12)))
