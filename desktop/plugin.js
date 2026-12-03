@@ -4878,7 +4878,6 @@ function songVoice(kit, name, note, at, seconds, level) {
 }
 
 const HARP_RUN = [0, 1, 2, 3, 4, 3, 2, 1]
-const EPIC_OSTINATO = [0, 0, 12, 0, 0, 12, 7, 12]
 
 function harpRun(kit, chord, s, level, eighths = true) {
   const tones = chordTones(chord, 55)
@@ -4901,47 +4900,6 @@ function chordBed(kit, chord, at, length, levels) {
 }
 
 const SONG_STYLES = {
-  epic(kit, song, s) {
-    const { chord, start, bars, pos, step, span, beat, at, full } = s
-    if (start && pos === 0) {
-      const low = chordBed(kit, chord, at, bars * 4 * beat, { bass: full ? 0.5 : 0.34, cello: 0.3, violins: full ? 0.12 : 0.16 })
-      kit.timpani(low, at, full ? 0.55 : 0.32)
-      if (full) kit.hit('bassdrum', at, 0.42)
-    }
-    if (!full) {
-      harpRun(kit, chord, s, 0.3)
-      return
-    }
-    const [floor] = chordTones(chord, 38)
-    for (let k = 0; k < 2; k += 1) kit.voice('spic', floor + EPIC_OSTINATO[pos * 2 + k], at + (k * beat) / 2, { level: k ? 0.28 : 0.4, wet: 0.3 })
-    if (pos === 0) kit.hit('taiko', at, 0.75)
-    if (pos === 2) kit.hit('taikosoft', at, 0.55)
-    if (pos === 1) kit.hit('hand', at + beat / 2, 0.3)
-    if (pos === 3) {
-      kit.hit('hand', at + beat / 2, 0.4)
-      kit.hit('hand', at + beat * 0.75, 0.28)
-    }
-    if (step === 0 || step === span / 2) kit.hit('crash', at, 0.38, { wet: 0.5 })
-    if (step === span - 4) {
-      kit.roll(at, beat * 4, 0.28)
-      kit.swell('swellshort', at + beat * 4, 0.32, beat * 4)
-    }
-    if (step === span / 2 - 4) kit.swell('swellshort', at + beat * 4, 0.28, beat * 4)
-  },
-  open(kit, song, s) {
-    const { chord, start, bars, pos, bar, step, span, beat, at, full } = s
-    if (start && pos === 0) {
-      const low = chordBed(kit, chord, at, bars * 4 * beat, { bass: full ? 0.38 : 0.26, cello: 0.26, violins: 0.11, high: 57, full: true })
-      if (full) kit.timpani(low, at, 0.38)
-    }
-    harpRun(kit, chord, s, full ? 0.26 : 0.3)
-    if (step === span / 2 - 4) kit.swell('swell', at + beat * 4, 0.28, beat * 4)
-    if (!full) return
-    if (pos === 0) kit.hit('taikosoft', at, bar % 2 ? 0.26 : 0.4)
-    if (pos === 2) kit.hit('hand', at, 0.28)
-    if (pos === 3) kit.hit('hand', at + beat / 2, 0.2)
-    if (step === span - 4) kit.swell('swellshort', at + beat * 4, 0.24, beat * 4)
-  },
   pop(kit, song, s) {
     const { chord, pos, bar, step, span, beat, at, full } = s
     if (pos === 0) {
@@ -4981,26 +4939,6 @@ const SONG_STYLES = {
 }
 
 const WRAPPED_SONGS = {
-  ascent: {
-    label: 'Ascent',
-    detail: 'Epic horns and big drums',
-    style: 'epic',
-    bpm: 100,
-    level: 1,
-    chords: 'Dm Dm Bb Bb F F C C Dm Dm Gm Gm Bb Bb A A',
-    melody: 'A3:1 D4:3 C4:1 A#3:1 A3:2 A#3:2 D4:2 F4:3 D4:1 C4:2 A3:2 C4:1 D4:1 C4:2 G3:2 C4:2 E4:3 A3:1 D4:1.5 E4:0.5 F4:2 E4:1 D4:1 C4:2 A#3:2 D4:2 D4:1 A#3:1 G3:2 F4:2 D4:2 A#3:1 C4:1 D4:2 C#4:2 E4:2 A3:4',
-    voices: { intro: [['piano', 12, 0.36]], groove: [['horn', 0, 0.55], ['violins', 12, 0.17]] }
-  },
-  highlands: {
-    label: 'Highlands',
-    detail: 'Open and hopeful, harp and horn',
-    style: 'open',
-    bpm: 92,
-    level: 1.08,
-    chords: 'Am Am G G D D Am Am C C D D Em Em D D',
-    melody: 'A3:1 B3:1 C4:2 B3:1 A3:1 E3:2 D4:2 B3:2 C4:1 B3:1 G3:2 A3:2 D4:2 E4:1 D4:1 A3:2 C4:2 B3:1 A3:1 A3:4 E4:2 D4:1 C4:1 C4:2 G3:2 A3:2 D4:2 D4:1 E4:1 D4:2 B3:2 E4:2 D4:1 B3:1 G3:2 A3:2 D4:2 A3:4',
-    voices: { intro: [['piano', 12, 0.32]], groove: [['horn', 0, 0.5], ['violins', 12, 0.13]] }
-  },
   overdrive: {
     label: 'Overdrive',
     detail: 'Upbeat, live drums and strings',
@@ -5025,21 +4963,14 @@ const WRAPPED_SONGS = {
 
 const SONG_PICKS = {
   night: 'nocturne',
-  dawn: 'highlands',
   shipper: 'overdrive',
-  conductor: 'ascent',
   polyglot: 'nocturne',
   marathoner: 'overdrive',
-  inventor: 'ascent',
-  diplomat: 'highlands',
-  storm: 'ascent',
-  seeker: 'nocturne',
-  orator: 'highlands',
-  teacher: 'highlands'
+  seeker: 'nocturne'
 }
 
 function defaultSong(data) {
-  return SONG_PICKS[data && data.archetype && data.archetype.key] || 'ascent'
+  return SONG_PICKS[data && data.archetype && data.archetype.key] || 'overdrive'
 }
 
 function wrappedSong(data) {
@@ -5114,7 +5045,7 @@ function quietly(promise) {
 function createStoryMusic(initialSong) {
   const Audio = audioContextClass()
   if (!Audio) return null
-  let song = WRAPPED_SONGS[initialSong] ? initialSong : 'ascent'
+  let song = WRAPPED_SONGS[initialSong] ? initialSong : 'overdrive'
   let audio = null
   let master = null
   let bank = null
