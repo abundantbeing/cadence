@@ -34,6 +34,7 @@ _MACHINE_COUNTS = (
 )
 _MACHINE_TABLES = {"tools": 80, "shipping": 20, "mood": 20, "emoji": 24, "platforms": 20}
 WORD_CAP_PER_MESSAGE = 2_000
+MOOD_SAMPLE_CHARS = 4_000
 STRETCH_GAP_SECONDS = board.STRETCH_GAP_SECONDS
 SHELL_TOOLS = frozenset({"terminal", "bash", "shell", "run_command", "execute_command", "process"})
 SEARCH_TOOLS = frozenset({"web_search", "x_search", "web_extract", "session_search", "search"})
@@ -85,6 +86,7 @@ _KEEP_GOING = re.compile(
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿\U0001F1E6-\U0001F1FF]")
 _CAPS_WORD = re.compile(r"\b[A-Z]{3,}\b")
 _LETTERS = re.compile(r"[A-Za-z]")
+_UPPER = re.compile(r"[A-Z]")
 
 ARCHETYPES = {
     "night": ("The Night Courier", "Most of your best work happened while the world slept.", "teal"),
@@ -196,11 +198,11 @@ def _top_phrase(counts: Counter[str]) -> Optional[str]:
     return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
 
 
-def _is_mad(text: str) -> bool:
-    if _MAD.search(text):
+def _is_mad(text: str, match: Optional[re.Match] = None) -> bool:
+    if match is not None:
         return True
-    letters = _LETTERS.findall(text)
-    if len(letters) >= 8 and sum(1 for ch in letters if ch.isupper()) / len(letters) > 0.8:
+    letters = len(_LETTERS.findall(text))
+    if letters >= 8 and len(_UPPER.findall(text)) / letters > 0.8:
         return len(_CAPS_WORD.findall(text)) >= 2
     return text.count("!") >= 3 and "?" in text
 
@@ -433,22 +435,24 @@ def _read_user_text(tally: _Tally, text: Any, day_iso: str) -> None:
     tally.longest_message = max(tally.longest_message, words)
     if "?" in text:
         tally.questions += 1
-    if _is_mad(text):
+    sample = text[:MOOD_SAMPLE_CHARS]
+    mad = _MAD.search(sample)
+    if _is_mad(sample, mad):
         tally.mood["mad"] += 1
         tally.mad_days[day_iso] += 1
-        mad_phrase = _phrase(_MAD.search(text))
+        mad_phrase = _phrase(mad)
         if mad_phrase:
             tally.phrases["mad"][mad_phrase] += 1
-    thanks_phrase = _phrase(_THANKS.search(text))
-    if thanks_phrase:
-        tally.phrases["thanks"][thanks_phrase] += 1
+    thanks = _THANKS.search(sample)
+    if thanks:
+        tally.mood["thanks"] += 1
+        tally.phrases["thanks"][_phrase(thanks)] += 1
     for key, pattern in (
-        ("thanks", _THANKS), ("please", _PLEASE), ("love", _LOVE), ("sorry", _SORRY),
-        ("hermes", _HERMES), ("keep_going", _KEEP_GOING),
+        ("please", _PLEASE), ("love", _LOVE), ("sorry", _SORRY), ("hermes", _HERMES), ("keep_going", _KEEP_GOING),
     ):
-        if pattern.search(text):
+        if pattern.search(sample):
             tally.mood[key] += 1
-    tally.emoji.update(_EMOJI.findall(text))
+    tally.emoji.update(_EMOJI.findall(sample))
 
 
 def _read_command(tally: _Tally, command: str) -> None:
