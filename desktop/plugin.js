@@ -3165,6 +3165,60 @@ function paintGrain(ctx, c, W, H) {
   ctx.restore()
 }
 
+function paintCardTexture(ctx, c, W, H, texture, layout) {
+  if (texture !== 'dither' && texture !== 'ascii') return
+  const mode = layout === 'poster' ? DITHER_MODES.orb : DITHER_MODES.rays
+  const still = { ...createPointer(), power: 0 }
+  const ramp = ditherRamp(c)
+  ctx.save()
+  if (texture === 'dither') {
+    const cell = Math.max(4, Math.round(Math.min(W, H) / 220))
+    const w = Math.ceil(W / cell)
+    const h = Math.ceil(H / cell)
+    const tile = document.createElement('canvas')
+    tile.width = w
+    tile.height = h
+    const tctx = tile.getContext('2d')
+    if (tctx) {
+      const image = tctx.createImageData(w, h)
+      const colors = ramp.map(hex => rgb01(hex).map(v => Math.round(v * 255)))
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const value = fieldAt(still, mode, 0.75, x / w, y / h, w / h, 7.4)
+          const rgb = colors[Math.max(0, Math.min(3, Math.floor(value * 3 + bayerAt(x, y))))]
+          const i = (y * w + x) * 4
+          image.data[i] = rgb[0]
+          image.data[i + 1] = rgb[1]
+          image.data[i + 2] = rgb[2]
+          image.data[i + 3] = 255
+        }
+      }
+      tctx.putImageData(image, 0, 0)
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(tile, 0, 0, w * cell, h * cell)
+    }
+  } else {
+    const cols = 64
+    const cw = W / cols
+    const ch = cw * 1.6
+    const rows = Math.ceil(H / ch)
+    ctx.font = `600 ${ch * 0.86}px ${MONO_FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const tones = [rgba(c.ink, 0.1), rgba(c.ink, 0.2), rgba(c.accent, 0.36), rgba(c.accent, 0.6)]
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        const value = fieldAt(still, mode, 0.8, x / cols, (y * ch) / H, W / H, 7.4)
+        const glyph = ASCII_FIELD_RAMP[Math.min(ASCII_FIELD_RAMP.length - 1, Math.floor(value * ASCII_FIELD_RAMP.length))]
+        if (glyph === ' ') continue
+        ctx.fillStyle = tones[value > 0.7 ? 3 : value > 0.45 ? 2 : value > 0.22 ? 1 : 0]
+        ctx.fillText(glyph, (x + 0.5) * cw, (y + 0.5) * ch)
+      }
+    }
+  }
+  ctx.restore()
+}
+
 function tileLabel(ctx, c, text, x, y, size) {
   ctx.font = `500 ${size}px ${MONO_FONT}`
   ctx.fillStyle = c.soft
@@ -3671,7 +3725,7 @@ async function loadCardFonts() {
   }
 }
 
-function paintCard(canvas, { data, colorway, layout, size, handle }) {
+function paintCard(canvas, { data, colorway, layout, size, handle, texture = 'clean' }) {
   const spec = CARD_SIZES[size] || CARD_SIZES.square
   const c = palette(colorway)
   canvas.width = spec.w
@@ -3684,7 +3738,8 @@ function paintCard(canvas, { data, colorway, layout, size, handle }) {
   gradient.addColorStop(1, c.deep)
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, spec.w, spec.h)
-  paintGrain(ctx, c, spec.w, spec.h)
+  if (texture === 'dither' || texture === 'ascii') paintCardTexture(ctx, c, spec.w, spec.h, texture, layout)
+  else paintGrain(ctx, c, spec.w, spec.h)
   if (layout === 'poster') paintPoster(ctx, c, data, spec.w, spec.h, handle)
   else paintBento(ctx, c, data, spec.w, spec.h, handle)
   ctx.restore()
@@ -4739,8 +4794,8 @@ function ShareSlide({ c, data, colorway, setColorway, wide }) {
     if (node && !reducedMotion() && node.animate) node.animate([{ opacity: 0.35, transform: 'scale(.965)', filter: 'blur(3px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' })
   }, [colorway, layout, size])
   useEffect(() => {
-    if (canvasRef.current) paintCard(canvasRef.current, { data, colorway, layout, size, handle })
-  }, [data, colorway, layout, size, handle, fontsReady])
+    if (canvasRef.current) paintCard(canvasRef.current, { data, colorway, layout, size, handle, texture: c.texture })
+  }, [data, colorway, layout, size, handle, fontsReady, c.texture])
   useEffect(() => {
     try {
       const probe = typeof File === 'function' ? new File([''], 'probe.png', { type: 'image/png' }) : null
@@ -4785,7 +4840,7 @@ function ShareSlide({ c, data, colorway, setColorway, wide }) {
     try {
       for (const key of Object.keys(CARD_SIZES)) {
         const canvas = document.createElement('canvas')
-        paintCard(canvas, { data, colorway, layout, size: key, handle })
+        paintCard(canvas, { data, colorway, layout, size: key, handle, texture: c.texture })
         saveBlob(await canvasBlob(canvas), cardFileName(data, key, layout))
       }
       flash('Saved all five sizes')
