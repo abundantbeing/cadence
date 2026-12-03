@@ -46,6 +46,7 @@ Your year with Hermes Agent as a story you tap through, then share. Open it from
 - Every agent profile counted together, with a pantheon of agents and their badges. Tap the name at the top to see one agent alone
 - An archetype, your ascent from Mortal to Messenger of the Gods, and a sigil drawn from your own numbers
 - Three styles: Dither, ASCII and Clean. Dither and ASCII fields follow your pointer like a lens, ripple where you tap, and dissolve between slides. The year, the big numbers and your sigil are drawn in text art. Pick a style from the button at the top
+- Music while you tap through: a soundtrack picked for your archetype starts with your first tap. The speaker button at the top mutes it, and Hermes remembers your choice
 - A share studio with bento and poster cards for X, LinkedIn, square, Instagram post and Instagram story, in ten colors. Every card is signed CADENCE · WRAPPED 2026 along the bottom
 - Choose Dither, ASCII or Clean beside Save image and Save video, and the cards and the video follow it
 - Save video: the whole story as a video with its own soundtrack and transitions, picked to fit your archetype. In Dither or ASCII the texture moves through every scene
