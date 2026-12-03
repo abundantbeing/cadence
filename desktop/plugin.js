@@ -1032,6 +1032,7 @@ const WRAPPED_CSS = `
 .hw-btn{appearance:none;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;display:inline-flex;align-items:center;justify-content:center;min-height:36px;min-width:36px;border-radius:999px}
 .hw-btn:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 .hw-swatch{transition:filter .18s,outline-color .18s}
+.hw-cap{display:block;text-box:trim-both cap alphabetic}
 .hw-swatch:hover{filter:brightness(1.15)}
 .hw-swatch:focus-visible{outline-offset:-2px}
 .hw-spark{offset-rotate:0deg;offset-distance:0%;opacity:0;animation:hw-spark 3.4s cubic-bezier(.45,0,.25,1) infinite}
@@ -3832,9 +3833,12 @@ function ColorChip({ option, width, height, radius, bare = false }) {
       boxShadow: `inset 0 0 0 1px ${look.faint}`
     },
     children: [
-      bare ? jsx('span', {}) : jsx('span', { className: 'hw-display', style: { color: look.ink, fontSize: height * 0.4, lineHeight: 1, padding: `${height * 0.16}px 0 0 ${height * 0.2}px` }, children: 'Aa' }),
       jsx('span', {
-        style: { display: 'flex', height: Math.max(3, Math.round(height * 0.16)), borderRadius: `0 0 ${radius}px ${radius}px`, overflow: 'hidden' },
+        style: { flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' },
+        children: bare ? null : jsx('span', { className: 'hw-display hw-cap', style: { color: look.ink, fontSize: height * 0.4, lineHeight: 1 }, children: 'Aa' })
+      }),
+      jsx('span', {
+        style: { display: 'flex', flex: 'none', height: Math.max(3, Math.round(height * 0.16)), borderRadius: `0 0 ${radius}px ${radius}px`, overflow: 'hidden' },
         children: [look.accent, ...look.chips.filter(chip => chip !== look.accent)].slice(0, 4).map((chip, i) => jsx('span', { style: { flex: i ? 1 : 2, background: chip } }, `${chip}${i}`))
       })
     ]
