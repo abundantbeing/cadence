@@ -4692,8 +4692,7 @@ function noiseBuffer(audio) {
   return buffer
 }
 
-function scoreVideo(audio, out, plan, t0) {
-  const { mood, beat } = plan
+function scoreKit(audio, out, mood) {
   const noise = noiseBuffer(audio)
   const bus = audio.createGain()
   bus.gain.value = 0.9
@@ -4762,56 +4761,69 @@ function scoreVideo(audio, out, plan, t0) {
     const step = ((degree % mood.scale.length) + mood.scale.length) % mood.scale.length
     return mood.root + 12 * octave + mood.scale[step]
   }
-  const progression = [0, 5, 3, 4]
+  return { bus, tone, hiss, kick, snare, hat, impact, whoosh, riser, note }
+}
+
+const SCORE_PROGRESSION = [0, 5, 3, 4]
+
+function scoreBeat(kit, mood, b, at, beat, part) {
+  const { tone, kick, snare, hat, note } = kit
+  const inIntro = part === 'intro'
+  const inFinale = part === 'finale'
+  const bar = Math.floor(b / 4)
+  const chord = SCORE_PROGRESSION[bar % SCORE_PROGRESSION.length]
+  const pos = b % 4
+  if (pos === 0) {
+    const pad = inFinale ? 4 : 1
+    ;[0, 2, 4].forEach(offset => tone(mood.lead === 'sawtooth' ? 'sawtooth' : 'triangle', midiHz(note(chord + offset) + 12), at, beat * 4 * pad, 0.05, inIntro ? 900 : 2200))
+    tone('sine', midiHz(note(chord) - 12), at, beat * 3.6, 0.22, 400)
+  }
+  if (inIntro || inFinale) {
+    if (pos === 0 && !inFinale) hat(at, 0.05)
+    return
+  }
+  if (mood.feel === 'house') {
+    kick(at)
+    hat(at + beat / 2, 0.12)
+    if (pos % 2 === 1) snare(at, 0.26)
+    tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.4, 0.12, 700)
+  } else if (mood.feel === 'heavy') {
+    kick(at)
+    kick(at + beat / 2, 0.6)
+    if (pos % 2 === 1) snare(at, 0.4)
+    hat(at + beat / 4, 0.08)
+    hat(at + (beat * 3) / 4, 0.08)
+    tone('sawtooth', midiHz(note(chord) - 12), at, beat * 0.45, 0.16, 500)
+    tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.45, 0.14, 500)
+  } else if (mood.feel === 'lofi') {
+    if (pos === 0 || (pos === 2 && b % 8 !== 2)) kick(at, 0.7)
+    if (pos % 2 === 1) snare(at, 0.2)
+    hat(at, 0.06)
+    hat(at + beat * 0.6, 0.05)
+    if (pos === 0 || pos === 2) tone('triangle', midiHz(note(chord + [4, 2][pos / 2]) + 12), at + beat * 0.1, beat * 1.4, 0.06, 1600)
+  } else {
+    if (pos % 2 === 0) kick(at, 0.8)
+    if (pos % 2 === 1) snare(at, 0.24)
+    hat(at + beat / 2, 0.08)
+    const arp = [0, 2, 4, 7]
+    for (let i = 0; i < 4; i += 1) {
+      tone(mood.lead, midiHz(note(chord + arp[(b * 4 + i) % 4]) + 12), at + (i * beat) / 4, beat / 4, mood.feel === 'bright' ? 0.05 : 0.04, mood.feel === 'bright' ? 3200 : 2400)
+    }
+  }
+}
+
+function scoreVideo(audio, out, plan, t0) {
+  const { mood, beat } = plan
+  const kit = scoreKit(audio, out, mood)
+  const { whoosh, riser, impact } = kit
   const sceneAt = key => plan.scenes.find(scene => scene.key === key)
   const intro = plan.scenes[0]
   const finale = plan.scenes[plan.scenes.length - 1]
   const reveal = sceneAt('archetype')
   for (let b = 0; b < plan.beats; b += 1) {
-    const at = t0 + b * beat
     const time = b * beat
-    const inIntro = time < intro.length - 0.01
-    const inFinale = time >= finale.start - 0.01
-    const bar = Math.floor(b / 4)
-    const chord = progression[bar % progression.length]
-    const pos = b % 4
-    if (pos === 0) {
-      const pad = inFinale ? 4 : 1
-      ;[0, 2, 4].forEach(offset => tone(mood.lead === 'sawtooth' ? 'sawtooth' : 'triangle', midiHz(note(chord + offset) + 12), at, beat * 4 * pad, 0.05, inIntro ? 900 : 2200))
-      tone('sine', midiHz(note(chord) - 12), at, beat * 3.6, 0.22, 400)
-    }
-    if (inIntro || inFinale) {
-      if (pos === 0 && !inFinale) hat(at, 0.05)
-      continue
-    }
-    if (mood.feel === 'house') {
-      kick(at)
-      hat(at + beat / 2, 0.12)
-      if (pos % 2 === 1) snare(at, 0.26)
-      tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.4, 0.12, 700)
-    } else if (mood.feel === 'heavy') {
-      kick(at)
-      kick(at + beat / 2, 0.6)
-      if (pos % 2 === 1) snare(at, 0.4)
-      hat(at + beat / 4, 0.08)
-      hat(at + (beat * 3) / 4, 0.08)
-      tone('sawtooth', midiHz(note(chord) - 12), at, beat * 0.45, 0.16, 500)
-      tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.45, 0.14, 500)
-    } else if (mood.feel === 'lofi') {
-      if (pos === 0 || (pos === 2 && b % 8 !== 2)) kick(at, 0.7)
-      if (pos % 2 === 1) snare(at, 0.2)
-      hat(at, 0.06)
-      hat(at + beat * 0.6, 0.05)
-      if (pos === 0 || pos === 2) tone('triangle', midiHz(note(chord + [4, 2][pos / 2]) + 12), at + beat * 0.1, beat * 1.4, 0.06, 1600)
-    } else {
-      if (pos % 2 === 0) kick(at, 0.8)
-      if (pos % 2 === 1) snare(at, 0.24)
-      hat(at + beat / 2, 0.08)
-      const arp = [0, 2, 4, 7]
-      for (let i = 0; i < 4; i += 1) {
-        tone(mood.lead, midiHz(note(chord + arp[(b * 4 + i) % 4]) + 12), at + (i * beat) / 4, beat / 4, mood.feel === 'bright' ? 0.05 : 0.04, mood.feel === 'bright' ? 3200 : 2400)
-      }
-    }
+    const part = time < intro.length - 0.01 ? 'intro' : time >= finale.start - 0.01 ? 'finale' : 'groove'
+    scoreBeat(kit, mood, b, t0 + time, beat, part)
   }
   plan.scenes.forEach((scene, i) => {
     if (i) whoosh(t0 + scene.start)
