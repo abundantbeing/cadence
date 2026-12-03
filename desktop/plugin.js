@@ -1062,6 +1062,8 @@ const WRAPPED_CSS = `
 .hw-sweep{animation:hw-sweep 1.7s cubic-bezier(.65,0,.2,1) both}
 .hw-ping{animation:hw-ping 2.4s ease-out 2.2s infinite both}
 .hw-pulse{animation:hw-pulse 2.4s ease-in-out infinite}
+.hw-read{width:min(320px,100%);height:10px;background:linear-gradient(90deg,var(--ink) calc(var(--read) - 14px),transparent var(--read)),radial-gradient(circle,var(--ink) .9px,transparent 1.3px) 0 0/4px 4px,radial-gradient(circle,var(--track) .9px,transparent 1.3px) 2px 2px/4px 4px;-webkit-mask-image:linear-gradient(90deg,#000 var(--read),rgba(0,0,0,.55) calc(var(--read) + 1px));mask-image:linear-gradient(90deg,#000 var(--read),rgba(0,0,0,.55) calc(var(--read) + 1px))}
+.hw-read-wait{background:radial-gradient(circle,var(--ink) .9px,transparent 1.3px) 0 0/4px 4px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 45%,#000 55%,transparent);mask-image:linear-gradient(90deg,transparent,#000 45%,#000 55%,transparent);-webkit-mask-size:40% 100%;mask-size:40% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;animation:hw-read-wait 1.6s ease-in-out infinite alternate}
 .hw-twinkle{animation:hw-twinkle 3.2s ease-in-out infinite both}
 .hw-cell{animation:hw-fade .5s ease both}
 .hw-bar{position:relative;height:calc(var(--u)*1.1);border-radius:99px;overflow:hidden}
@@ -1109,6 +1111,7 @@ const WRAPPED_CSS = `
 @keyframes hw-fade{from{opacity:0}to{opacity:1}}
 @keyframes hw-spin{to{transform:rotate(360deg)}}
 @keyframes hw-pulse{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes hw-read-wait{from{-webkit-mask-position:0 0;mask-position:0 0}to{-webkit-mask-position:100% 0;mask-position:100% 0}}
 @keyframes hw-twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0deg)}45%{opacity:1;transform:scale(1) rotate(45deg)}70%{opacity:.2;transform:scale(.5) rotate(90deg)}}
 @keyframes hw-draw{to{stroke-dashoffset:0}}
 @keyframes hw-bloom{from{opacity:0;transform:scale(.35) rotate(-40deg)}to{opacity:1;transform:none}}
@@ -1116,7 +1119,7 @@ const WRAPPED_CSS = `
 @keyframes hw-ping{0%{opacity:.9;transform:scale(.6)}70%,100%{opacity:0;transform:scale(1.9)}}
 @keyframes hw-chroma{from{text-shadow:-.09em 0 rgba(242,0,0,.9),.09em 0 rgba(121,242,0,.9)}to{text-shadow:0 0 rgba(242,0,0,0),0 0 rgba(121,242,0,0)}}
 @media (prefers-reduced-motion: reduce){
-.hw-rise,.hw-pop,.hw-grow,.hw-rise-up,.hw-fade,.hw-cell,.hw-pop.hw-chroma{animation:none!important}
+.hw-read-wait,.hw-rise,.hw-pop,.hw-grow,.hw-rise-up,.hw-fade,.hw-cell,.hw-pop.hw-chroma{animation:none!important}
 .hw-draw{animation:none!important;stroke-dashoffset:0}
 .hw-holo{transform:none!important}
 .hw-spin,.hw-pulse,.hw-bloom,.hw-sweep,.hw-ping,.hw-twinkle{animation:none!important}
@@ -5613,7 +5616,27 @@ function MachinesSheet({ c, data, year, reload, onClose }) {
   })
 }
 
-function WrappedMessage({ title, body, action }) {
+function ReadProgress({ c, value }) {
+  const known = typeof value === 'number'
+  const share = known ? Math.max(0.03, Math.min(value, 1)) : 0
+  return jsxs('div', {
+    role: 'progressbar',
+    'aria-label': 'Reading your year',
+    'aria-valuemin': 0,
+    'aria-valuemax': 100,
+    'aria-valuenow': known ? Math.round(share * 100) : undefined,
+    style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 },
+    children: [
+      jsx('div', {
+        className: known ? 'hw-read' : 'hw-read hw-read-wait',
+        style: { '--read': `${share * 100}%`, '--ink': c.ink, '--track': rgba(c.ink, 0.16) }
+      }),
+      jsx('div', { className: 'hw-eyebrow', style: { color: c.soft }, children: known ? `${Math.round(share * 100)}% read · saved as it goes` : 'Counting' })
+    ]
+  })
+}
+
+function WrappedMessage({ title, body, action, progress }) {
   const c = palette('blue')
   return jsxs('div', {
     className: 'hw-root',
@@ -5626,6 +5649,7 @@ function WrappedMessage({ title, body, action }) {
           jsx('div', { className: 'hw-eyebrow hw-pulse', style: { color: c.soft }, children: 'Hermes Wrapped' }),
           jsx('div', { className: 'hw-display', style: { fontSize: 40 }, children: title }),
           body ? jsx('div', { className: 'hw-body', style: { fontSize: 14, color: c.soft }, children: body }) : null,
+          progress !== undefined ? jsx(ReadProgress, { c, value: progress }) : null,
           action || null
         ]
       })
@@ -5648,9 +5672,13 @@ function WrappedPage() {
   useEffect(() => {
     void ensureDisplayFont()
   }, [])
+  const [progress, setProgress] = useState(null)
   const report = useQuery({
     queryKey: ['cadence', 'wrapped', year, agent],
-    queryFn: () => readInSteps(extra => activity(['wrapped', '--year', String(year), ...agentArgs(agent), ...extra])),
+    queryFn: () => {
+      setProgress(null)
+      return readInSteps(extra => activity(['wrapped', '--year', String(year), ...agentArgs(agent), ...extra]), setProgress)
+    },
     staleTime: 600000,
     retry: false
   })
@@ -5672,7 +5700,8 @@ function WrappedPage() {
   if (report.isLoading || !report.data) {
     return jsx(WrappedMessage, {
       title: 'Reading your year',
-      body: agent ? `Counting every chat ${agent} had on this machine. Nothing is uploaded.` : 'Counting every chat across all your agents on this machine. Nothing is uploaded.'
+      body: agent ? `Counting every chat ${agent} had on this machine. Nothing is uploaded.` : 'Counting every chat across all your agents on this machine. Nothing is uploaded.',
+      progress
     })
   }
   const data = report.data
