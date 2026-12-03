@@ -5677,9 +5677,65 @@ function AgentMenu({ c, data, agent, setAgent, onClose, onMachines, place }) {
   })
 }
 
+function SoundMenu({ c, song, chooseSong, sound, toggleSound, onClose, place }) {
+  const menuRef = useRef(null)
+  useEffect(() => {
+    const items = menuRef.current ? Array.from(menuRef.current.children) : []
+    const target = items.find(item => item.getAttribute('aria-checked') === 'true') || items[0]
+    if (target) target.focus()
+  }, [])
+  const step = (event, by) => {
+    const items = Array.from(menuRef.current.children)
+    const at = items.indexOf(event.target)
+    const next = items[(at + by + items.length) % items.length]
+    if (next) { event.preventDefault(); next.focus() }
+  }
+  const row = key => {
+    const tune = WRAPPED_SONGS[key]
+    const on = key === song
+    return jsxs('button', {
+      type: 'button',
+      role: 'menuitemradio',
+      'aria-checked': on,
+      'data-song': key,
+      style: { background: on ? c.ghost : 'transparent', color: on ? c.accent : c.ink, flexDirection: 'column', gap: 3 },
+      onClick: () => chooseSong(key),
+      children: [
+        jsx('span', { children: tune.label }),
+        jsx('span', { style: { color: c.soft, fontFamily: SANS_FONT, textTransform: 'none', letterSpacing: 0, fontSize: 11.5 }, children: tune.detail })
+      ]
+    }, key)
+  }
+  return jsxs('div', {
+    ref: menuRef,
+    className: 'hw-menu hw-scroll hw-tunes',
+    role: 'menu',
+    'aria-label': 'Choose a song',
+    style: { top: 'calc(100% + 6px)', right: 0, ...place, background: c.light ? c.bg : c.deep, color: c.ink, border: `1px solid ${c.faint}`, '--hw-thumb': rgba(c.ink, 0.2), '--hw-thumb-hot': c.accent },
+    onKeyDown: event => {
+      if (event.key === 'Escape') { event.stopPropagation(); onClose() }
+      else if (event.key === 'ArrowDown') step(event, 1)
+      else if (event.key === 'ArrowUp') step(event, -1)
+    },
+    children: [
+      ...Object.keys(WRAPPED_SONGS).map(row),
+      jsxs('button', {
+        type: 'button',
+        role: 'menuitemcheckbox',
+        'aria-checked': !sound,
+        'data-mute': '1',
+        style: { background: 'transparent', color: c.ink, borderTop: `1px solid ${c.faint}`, marginTop: 4 },
+        onClick: toggleSound,
+        children: [jsx('span', { children: sound ? 'Mute' : 'Unmute' }), jsx(SoundIcon, { on: !sound, playing: false })]
+      }, 'mute')
+    ]
+  })
+}
+
 function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefined, reload = () => undefined }) {
   const rootRef = useRef(null)
   const [menu, setMenu] = useState(false)
+  const [tunes, setTunes] = useState(false)
   const [machines, setMachines] = useState(false)
   const stageRef = useRef(null)
   const box = useStageSize(rootRef)
@@ -5736,6 +5792,18 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     if (!music) return
     if (next) music.start()
     else music.setMuted(true)
+  }
+  const chooseSong = next => {
+    if (!WRAPPED_SONGS[next]) return
+    setSongState(next)
+    saveView(WRAPPED_KEYS.song, next)
+    if (!music) return
+    music.setSong(next)
+    if (!soundRef.current) toggleSound()
+  }
+  const closeMenus = () => {
+    setMenu(false)
+    setTunes(false)
   }
   useEffect(() => {
     if (stageRef.current && typeof stageRef.current.focus === 'function') stageRef.current.focus({ preventScroll: true })
@@ -5828,7 +5896,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
             'aria-expanded': menu,
             'aria-label': `Showing ${pickerLabel(data, agent)}. Change`,
             title: pickerLabel(data, agent),
-            onClick: () => setMenu(value => !value)
+            onClick: () => { setTunes(false); setMenu(value => !value) }
           }),
           menu ? jsx(AgentMenu, { c, data, agent, setAgent, place: { top: 0, left: 'auto', right: 'calc(100% + 12px)' }, onClose: () => setMenu(false), onMachines: openMachines }) : null
         ]
@@ -5844,13 +5912,21 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
         title: c.label,
         onClick: () => setColorway(COLORWAY_ORDER[(COLORWAY_ORDER.indexOf(colorway) + 1) % COLORWAY_ORDER.length])
       }),
-      music ? railButton('sound', sound ? 'Sound' : 'Muted', jsx(PixelIcon, { name: 'speaker', extra: sound ? 'waves' : 'muted', extraClass: sound && music.started ? 'hw-wave' : undefined }), {
-        className: 'hw-btn hw-rail-btn hw-sound',
-        'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
-        'aria-pressed': sound,
-        title: sound ? `Mute the ${tune.label} soundtrack` : `Play the ${tune.label} soundtrack`,
-        onClick: toggleSound
-      }) : null,
+      music ? jsxs('div', {
+        style: { position: 'relative' },
+        children: [
+          railButton('sound', sound ? tune.label : 'Muted', jsx(PixelIcon, { name: 'speaker', extra: sound ? 'waves' : 'muted', extraClass: sound && music.started ? 'hw-wave' : undefined }), {
+            className: 'hw-btn hw-rail-btn hw-sound',
+            'aria-haspopup': 'menu',
+            'aria-expanded': tunes,
+            'aria-pressed': sound,
+            'aria-label': sound ? `Playing ${tune.label}. Choose a song or mute` : 'Muted. Choose a song or unmute',
+            title: sound ? `Playing ${tune.label}` : 'Muted',
+            onClick: () => { setMenu(false); setTunes(value => !value) }
+          }),
+          tunes ? jsx(SoundMenu, { c, song, chooseSong, sound, toggleSound, place: { top: 0, left: 'auto', right: 'calc(100% + 12px)' }, onClose: () => setTunes(false) }) : null
+        ]
+      }, 'sound') : null,
       current < last ? railButton('play', paused ? 'Play' : 'Pause', jsx(PixelIcon, { name: paused ? 'play' : 'pause' }), {
         'aria-label': paused ? 'Play' : 'Pause',
         onClick: () => setPaused(value => !value)
@@ -5935,7 +6011,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         'aria-expanded': menu,
                         'aria-label': `Showing ${pickerLabel(data, agent)}. Change`,
                         style: { color: c.ink, border: `1px solid ${c.faint}`, padding: '0 10px', gap: 6, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', fontSize: 10.5, justifyContent: 'flex-start' },
-                        onClick: () => setMenu(value => !value),
+                        onClick: () => { setTunes(false); setMenu(value => !value) },
                         children: [
                           jsx('span', { key: 'label', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }, children: pickerLabel(data, agent, true) }),
                           jsx('span', { key: 'more', 'aria-hidden': true, style: { flexShrink: 0 }, children: '▾' })
@@ -5948,15 +6024,23 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                     style: { display: 'flex', alignItems: 'center', gap: 4 },
                     children: [
                       otherYear ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', 'aria-label': `Show ${otherYear}`, style: quiet, onClick: () => setYear(otherYear), children: String(otherYear) }) : null,
-                      music ? jsx('button', {
-                        type: 'button',
-                        className: 'hw-btn hw-sound',
-                        'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
-                        'aria-pressed': sound,
-                        title: sound ? `Mute the ${tune.label} soundtrack` : `Play the ${tune.label} soundtrack`,
-                        style: { color: sound ? c.ink : c.soft, minWidth: 32, padding: 0 },
-                        onClick: toggleSound,
-                        children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
+                      music ? jsxs('div', {
+                        style: { position: 'relative' },
+                        children: [
+                          jsx('button', {
+                            type: 'button',
+                            className: 'hw-btn hw-sound',
+                            'aria-haspopup': 'menu',
+                            'aria-expanded': tunes,
+                            'aria-pressed': sound,
+                            'aria-label': sound ? `Playing ${tune.label}. Choose a song or mute` : 'Muted. Choose a song or unmute',
+                            title: sound ? `Playing ${tune.label}` : 'Muted',
+                            style: { color: sound ? c.ink : c.soft, minWidth: 32, padding: 0 },
+                            onClick: () => { setMenu(false); setTunes(value => !value) },
+                            children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
+                          }),
+                          tunes ? jsx(SoundMenu, { c, song, chooseSong, sound, toggleSound, onClose: () => setTunes(false) }) : null
+                        ]
                       }) : null,
                       jsx('button', {
                         type: 'button',
@@ -5991,17 +6075,17 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
             ]
           }),
           machines ? jsx(MachinesSheet, { c, data, year, reload, onClose: () => setMachines(false) }) : null,
-          menu && !railed ? jsx('div', {
+          (menu || tunes) && !railed ? jsx('div', {
             'aria-hidden': true,
             style: { position: 'absolute', inset: 0, zIndex: 1 },
-            onClick: event => { event.stopPropagation(); setMenu(false) }
+            onClick: event => { event.stopPropagation(); closeMenus() }
           }) : null,
         ]
       }) : null,
-      menu && railed ? jsx('div', {
+      (menu || tunes) && railed ? jsx('div', {
         'aria-hidden': true,
         style: { position: 'absolute', inset: 0, zIndex: 5 },
-        onClick: () => setMenu(false)
+        onClick: closeMenus
       }) : null,
       rail,
       gutter >= SIDE_ARROW.room && current > 0 ? jsx(SideArrow, { c, side: 'left', offset: gutter, onClick: () => go(-1) }) : null,
