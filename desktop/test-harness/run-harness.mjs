@@ -656,6 +656,10 @@ for (const key of ['storm', 'night', 'conductor']) {
 
 // --- Test 15: the plugin keeps to the catalog's rules ---
 const source = await readFile(pluginPath, 'utf8')
+{
+  const engineCode = source.split('\n').filter(line => !line.startsWith('const SCORE_SAMPLES = ')).join('\n')
+  for (const name of Object.keys(SCORE_SAMPLES)) assert(engineCode.includes(`'${name}'`), `the embedded ${name} recording is played by a song, so no unused audio ships`)
+}
 assert(!/\b20(1\d|2[0-5])\b/.test(source), 'plugin.js must not name a year before Hermes Agent launched')
 assert(!/\bopacity: [\d.]+,[^}\n]*className: '[^']*hw-(?:fade|rise|pop|pulse|cell|bloom|twinkle)|className: '[^']*hw-(?:fade|rise|pop|pulse|cell|bloom|twinkle)[^']*',[^}\n]*\bopacity: [\d.]+/.test(source), 'An element that animates opacity must set its resting see-through level with fillOpacity or strokeOpacity, because the animation ends at full opacity')
 assert(source.includes("key === 'share' ? key : `${key}-${colorway}`"), 'The share screen must stay mounted when the colorway changes, so its scroll and settings are kept')
