@@ -4735,9 +4735,9 @@ function roomBuffer(audio, seconds) {
   return buffer
 }
 
-function scoreKit(audio, out, bank) {
+function scoreKit(audio, out, bank, level = 1) {
   const bus = audio.createGain()
-  bus.gain.value = 1
+  bus.gain.value = level
   const squash = audio.createDynamicsCompressor()
   squash.threshold.value = -18
   squash.knee.value = 10
@@ -4986,6 +4986,7 @@ const WRAPPED_SONGS = {
     detail: 'Epic horns and big drums',
     style: 'epic',
     bpm: 100,
+    level: 1,
     chords: 'Dm Dm Bb Bb F F C C Dm Dm Gm Gm Bb Bb A A',
     melody: 'A3:1 D4:3 C4:1 A#3:1 A3:2 A#3:2 D4:2 F4:3 D4:1 C4:2 A3:2 C4:1 D4:1 C4:2 G3:2 C4:2 E4:3 A3:1 D4:1.5 E4:0.5 F4:2 E4:1 D4:1 C4:2 A#3:2 D4:2 D4:1 A#3:1 G3:2 F4:2 D4:2 A#3:1 C4:1 D4:2 C#4:2 E4:2 A3:4',
     voices: { intro: [['piano', 12, 0.36]], groove: [['horn', 0, 0.55], ['violins', 12, 0.17]] }
@@ -4995,6 +4996,7 @@ const WRAPPED_SONGS = {
     detail: 'Open and hopeful, harp and horn',
     style: 'open',
     bpm: 92,
+    level: 1.08,
     chords: 'Am Am G G D D Am Am C C D D Em Em D D',
     melody: 'A3:1 B3:1 C4:2 B3:1 A3:1 E3:2 D4:2 B3:2 C4:1 B3:1 G3:2 A3:2 D4:2 E4:1 D4:1 A3:2 C4:2 B3:1 A3:1 A3:4 E4:2 D4:1 C4:1 C4:2 G3:2 A3:2 D4:2 D4:1 E4:1 D4:2 B3:2 E4:2 D4:1 B3:1 G3:2 A3:2 D4:2 A3:4',
     voices: { intro: [['piano', 12, 0.32]], groove: [['horn', 0, 0.5], ['violins', 12, 0.13]] }
@@ -5004,6 +5006,7 @@ const WRAPPED_SONGS = {
     detail: 'Upbeat, live drums and strings',
     style: 'pop',
     bpm: 122,
+    level: 1.12,
     chords: 'Am F C G Am F C G F G Em Am F G C G',
     melody: 'E5:0.5 E5:0.5 D5:0.5 C5:0.5 D5:1 E5:1 C5:1.5 A4:0.5 A4:1 G4:1 G4:0.5 C5:0.5 E5:0.5 G5:0.5 E5:1 D5:1 D5:1.5 B4:0.5 B4:1 -:1 E5:0.5 E5:0.5 D5:0.5 C5:0.5 D5:1 E5:1 C5:1.5 A4:0.5 A4:1 G4:1 G4:0.5 C5:0.5 E5:0.5 G5:0.5 E5:1 D5:1 D5:1 E5:0.5 D5:0.5 B4:1 G4:1 A4:1 C5:1 F5:1 E5:1 D5:2 B4:1 D5:1 E5:1 G5:1 E5:1 B4:1 C5:2 A4:2 A4:0.5 C5:0.5 F5:1 E5:1 C5:1 D5:1 B4:1 G4:1 B4:1 C5:1 E5:1 G5:1 E5:1 D5:3 -:1',
     voices: { intro: [['piano', 0, 0.42]], groove: [['piano', 0, 0.45]] }
@@ -5013,6 +5016,7 @@ const WRAPPED_SONGS = {
     detail: 'Calm piano and harp',
     style: 'calm',
     bpm: 88,
+    level: 1.3,
     chords: 'G G A A Bm Bm G G Em Em D D A A A A',
     melody: 'B4:1 D5:1 F#5:2 E5:1 D5:1 B4:2 C#5:2 E5:2 A4:4 D5:2 C#5:1 B4:1 B4:4 B4:1 A4:1 G4:2 A4:2 B4:2 G5:2 E5:2 D5:1 B4:1 E5:2 F#5:2 D5:2 A4:2 D5:2 E5:2 C#5:2 A4:2 B4:1 C#5:1 E5:4 -:4',
     voices: { intro: [['piano', 0, 0.38]], groove: [['piano', 0, 0.4]] }
@@ -5074,7 +5078,7 @@ function songEnding(kit, song, at, length, beat) {
 
 function scoreVideo(audio, out, plan, t0, bank) {
   const { song, beat } = plan
-  const kit = scoreKit(audio, out, bank)
+  const kit = scoreKit(audio, out, bank, song.level)
   const intro = plan.scenes[0]
   const finale = plan.scenes[plan.scenes.length - 1]
   const reveal = plan.scenes.find(scene => scene.key === 'archetype')
@@ -5145,7 +5149,7 @@ function createStoryMusic(initialSong) {
   const restart = () => {
     if (!audio || !bank) return
     const old = kit
-    kit = scoreKit(audio, master, bank)
+    kit = scoreKit(audio, master, bank, tune().level)
     beatIndex = 0
     next = audio.currentTime + 0.08
     if (old) {
@@ -5297,7 +5301,7 @@ async function recordVideoTake({ canvas, data, colorway, size, handle, texture, 
   await audio.resume()
   const tape = audio.createMediaStreamDestination()
   const out = audio.createGain()
-  out.gain.value = 0.9
+  out.gain.value = 0.55
   out.connect(tape)
   out.connect(audio.destination)
   const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...tape.stream.getAudioTracks()])
