@@ -1904,7 +1904,8 @@ function Stage({ children }) {
 }
 
 function Eyebrow({ c, children }) {
-  return jsx('div', { className: 'hw-eyebrow hw-rise', style: { color: c.soft }, children })
+  const text = typeof children === 'string' && textured(c) ? jsx(Scramble, { text: children, ms: 60, duration: 520 }) : children
+  return jsx('div', { className: 'hw-eyebrow hw-rise', style: { color: c.soft }, children: text })
 }
 
 function Big({ c, children, size = 26, fit, room, style, className = 'hw-display hw-pop hw-chroma', ms = 150 }) {
@@ -1912,7 +1913,7 @@ function Big({ c, children, size = 26, fit, room, style, className = 'hw-display
   return jsx('div', {
     className,
     style: { color: c.ink, fontSize: u(size), marginBottom: u(size * 0.08), ...fitted, ...delay(ms), ...style },
-    children
+    children: typeof children === 'string' && textured(c) ? jsx(Scramble, { text: children, ms: ms + 80, duration: 760 }) : children
   })
 }
 
