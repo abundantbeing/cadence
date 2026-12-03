@@ -52,13 +52,17 @@ def setup_argparse(subparser) -> None:
     machines.add_argument("--add-json", metavar="JSON", help=argparse.SUPPRESS)
     machines.add_argument("--remove", metavar="NAME", help="Stop counting a machine added with --add")
     year_in_review.add_argument("--name", help="Name this machine in --export, the host name by default")
+    year_in_review.add_argument(
+        "--budget", type=float, metavar="SECONDS",
+        help="Read for at most this long, save progress, and answer with pending until the year is read",
+    )
     subparser.set_defaults(func=handle_cli)
 
 
 def _wrapped(args, scope):
     year = getattr(args, "year", None)
     if getattr(args, "export", False):
-        return recap.export_machine(year=year, name=getattr(args, "name", None))
+        return recap.export_machine(year=year, name=getattr(args, "name", None), budget=getattr(args, "budget", None))
     if getattr(args, "add", None):
         try:
             raw = Path(args.add).expanduser().read_text(encoding="utf-8")
@@ -69,7 +73,7 @@ def _wrapped(args, scope):
         return recap.add_machine(_json(args.add_json))
     if getattr(args, "remove", None):
         return recap.remove_machine(args.remove, year=year or date.today().year)
-    return recap.wrapped(year=year, scope=scope, agent=getattr(args, "agent", None))
+    return recap.wrapped(year=year, scope=scope, agent=getattr(args, "agent", None), budget=getattr(args, "budget", None))
 
 
 def _json(raw: str):
