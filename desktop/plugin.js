@@ -1012,6 +1012,7 @@ const WRAPPED_CSS = `
 .hw-body{font-family:${SANS_FONT};font-size:calc(var(--u)*3.7);line-height:1.35}
 .hw-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .hw-mono{font-family:${MONO_FONT}}
+.hw-feather{position:absolute;inset:0;z-index:-1;pointer-events:none;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);-webkit-mask-image:linear-gradient(to bottom,transparent,#000 30px,#000 calc(100% - 12px),transparent),linear-gradient(to right,transparent,#000 22px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to bottom,transparent,#000 30px,#000 calc(100% - 12px),transparent),linear-gradient(to right,transparent,#000 22px,#000 calc(100% - 22px),transparent);-webkit-mask-composite:source-in;mask-composite:intersect}
 .hw-rise{animation:hw-rise .9s cubic-bezier(.2,.8,.2,1) both}
 .hw-pop{animation:hw-pop .7s cubic-bezier(.2,1.4,.4,1) both}
 .hw-grow{transform-origin:left center;animation:hw-grow 1.1s cubic-bezier(.2,.8,.2,1) both}
@@ -5091,8 +5092,9 @@ function ShareSlide({ c, data, colorway, setColorway, setTexture, wide }) {
           }),
           jsx('div', { className: 'hw-body', style: { fontSize: 12, color: c.soft }, children: 'Cards and videos are made on this device. Nothing leaves it unless you share it. Chat titles and project names never go on a card.' }),
           jsxs('div', {
-            style: { position: 'sticky', bottom: 0, marginTop: 'auto', paddingTop: 28, paddingBottom: 2, display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(to bottom, ${rgba(c.deep, 0)}, ${c.deep} 24px)` },
+            style: { position: 'sticky', bottom: 0, zIndex: 1, marginTop: 'auto', paddingTop: 28, paddingBottom: 14, display: 'flex', flexDirection: 'column', gap: 10 },
             children: [
+              jsx('div', { className: 'hw-feather', 'aria-hidden': 'true', style: { background: rgba(c.light ? c.bg : c.deep, 0.9) } }),
               jsxs('div', {
                 style: { display: 'flex', gap: 8 },
                 children: [
