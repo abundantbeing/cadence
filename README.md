@@ -55,6 +55,8 @@ Your year with Hermes Agent as a story you tap through, then share. Open it from
 
 Tap the right side of the story to go on and the left side to go back, or use the arrows beside it and your arrow keys. It fits Hermes Desktop in the classic and the new design, the web app, and phones.
 
+A big year is read in steps with a progress bar. What has been read is saved as it goes, so a slow machine never starts over and the next open takes a moment.
+
 Cards and videos are made on the device. Chat titles and project names never go on a card or in a video. Phrases are counted on the device too, and strong words are masked (f**k).
 
 ### Combine machines
@@ -69,6 +71,8 @@ hermes cadence wrapped --add hermes-2026.json
 ```
 
 Only totals travel: counts by day, hour and month, models, tools and agent names. No chat text, titles or project names. Added machines live in `cadence/wrapped-machines` under your Hermes home, and `--remove NAME` stops counting one.
+
+To open quickly, Wrapped keeps running counts in `cadence/wrapped-cache` under your Hermes home. The cache holds numbers only, never chat text, titles or project names, and is read again from scratch if the session store is replaced.
 
 ## Privacy
 
