@@ -5358,7 +5358,7 @@ function progressStyle(c, i, current, last, paused) {
   return { ...base, animationDuration: `${SLIDE_MS}ms`, animationPlayState: paused ? 'paused' : 'running' }
 }
 
-function AgentMenu({ c, data, agent, setAgent, onClose, onMachines }) {
+function AgentMenu({ c, data, agent, setAgent, onClose, onMachines, place }) {
   const menuRef = useRef(null)
   const names = data.available_agents || []
   useEffect(() => {
@@ -5390,7 +5390,7 @@ function AgentMenu({ c, data, agent, setAgent, onClose, onMachines }) {
     className: 'hw-menu hw-scroll',
     role: 'menu',
     'aria-label': 'Choose an agent',
-    style: { top: 'calc(100% + 6px)', left: 0, background: c.light ? c.bg : c.deep, color: c.ink, border: `1px solid ${c.faint}`, '--hw-thumb': rgba(c.ink, 0.2), '--hw-thumb-hot': c.accent },
+    style: { top: 'calc(100% + 6px)', left: 0, ...place, background: c.light ? c.bg : c.deep, color: c.ink, border: `1px solid ${c.faint}`, '--hw-thumb': rgba(c.ink, 0.2), '--hw-thumb-hot': c.accent },
     onKeyDown: event => {
       if (event.key === 'Escape') { event.stopPropagation(); onClose() }
       else if (event.key === 'ArrowDown') step(event, 1)
@@ -5511,12 +5511,14 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     stageH = availH
     stageW = (stageH * 9) / 16
   }
-  const wide = key === 'share' && !full && availW >= 900
+  const railed = !full && box.w - stageW >= RAIL_ROOM * 2
+  const wide = key === 'share' && !full && availW - (railed ? RAIL_ROOM * 2 : 0) >= 900
   if (wide) {
-    stageW = Math.min(availW, 1180)
+    stageW = Math.min(availW - (railed ? RAIL_ROOM * 2 : 0), 1180)
     stageH = Math.min(availH, Math.max(stageH, 640))
   }
   const gutter = full ? 0 : (box.w - stageW) / 2
+  const rightRoom = railed ? gutter - RAIL_ROOM : gutter
   const tap = event => {
     wake()
     const rect = event.currentTarget.getBoundingClientRect()
@@ -5535,6 +5537,68 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
   }
   const otherYear = otherYearOf(year)
   const quiet = { fontSize: 11, padding: '0 8px', color: c.soft }
+  const closeButton = jsx('button', { type: 'button', className: 'hw-btn', 'aria-label': 'Close Hermes Wrapped', style: { fontSize: 18, minWidth: 32 }, onClick: () => host.navigate(ROUTE), children: '×' })
+  const openMachines = () => { setPaused(true); setMachines(true) }
+  const railButton = (id, label, icon, props) => jsxs('button', {
+    type: 'button',
+    className: 'hw-btn hw-rail-btn',
+    'data-rail': id,
+    ...props,
+    children: [icon, jsx('span', { className: 'hw-rail-label', children: label })]
+  }, id)
+  const rail = railed ? jsxs('div', {
+    className: 'hw-rail',
+    role: 'toolbar',
+    'aria-label': 'Wrapped controls',
+    'aria-orientation': 'vertical',
+    style: { left: gutter + stageW + RAIL.gap, top: (box.h - stageH) / 2, width: RAIL.width, color: c.ink, background: rgba(c.ink, 0.04), border: `1px solid ${rgba(c.ink, 0.1)}`, '--hw-rail-hot': rgba(c.ink, 0.1) },
+    onClick: wake,
+    children: [
+      jsxs('div', {
+        style: { position: 'relative' },
+        children: [
+          railButton('agents', railAgentLabel(data, agent), jsx(PixelIcon, { name: 'agents' }), {
+            'aria-haspopup': 'menu',
+            'aria-expanded': menu,
+            'aria-label': `Showing ${pickerLabel(data, agent)}. Change`,
+            title: pickerLabel(data, agent),
+            onClick: () => setMenu(value => !value)
+          }),
+          menu ? jsx(AgentMenu, { c, data, agent, setAgent, place: { top: 0, left: 'auto', right: 'calc(100% + 12px)' }, onClose: () => setMenu(false), onMachines: openMachines }) : null
+        ]
+      }, 'agents'),
+      railButton('texture', TEXTURE_LABEL[texture], jsx(PixelIcon, { name: texture }), {
+        className: 'hw-btn hw-rail-btn hw-texture',
+        'aria-label': `Texture ${TEXTURE_LABEL[texture]}, change`,
+        title: 'Switch between Dither, ASCII and Clean',
+        onClick: () => setTexture(TEXTURES[(TEXTURES.indexOf(texture) + 1) % TEXTURES.length])
+      }),
+      railButton('colorway', 'Color', jsx(ColorChip, { option: colorway, width: 20, height: 15, radius: 3, bare: true }), {
+        'aria-label': `Colorway ${c.label}, change`,
+        title: c.label,
+        onClick: () => setColorway(COLORWAY_ORDER[(COLORWAY_ORDER.indexOf(colorway) + 1) % COLORWAY_ORDER.length])
+      }),
+      music ? railButton('sound', sound ? 'Sound' : 'Muted', jsx(PixelIcon, { name: 'speaker', extra: sound ? 'waves' : 'muted', extraClass: sound && music.started ? 'hw-wave' : undefined }), {
+        className: 'hw-btn hw-rail-btn hw-sound',
+        'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
+        'aria-pressed': sound,
+        title: sound ? `Mute the ${mood.label} soundtrack` : `Play the ${mood.label} soundtrack`,
+        onClick: toggleSound
+      }) : null,
+      current < last ? railButton('play', paused ? 'Play' : 'Pause', jsx(PixelIcon, { name: paused ? 'play' : 'pause' }), {
+        'aria-label': paused ? 'Play' : 'Pause',
+        onClick: () => setPaused(value => !value)
+      }) : null,
+      current < last ? railButton('share', 'Share', jsx(PixelIcon, { name: 'share' }), {
+        'aria-label': 'Go to Share',
+        onClick: () => setIndex(last)
+      }) : null,
+      otherYear ? railButton('year', String(otherYear), jsx('span', { className: 'hw-mono', style: { fontSize: 11, lineHeight: '18px' }, children: '↺' }), {
+        'aria-label': `Show ${otherYear}`,
+        onClick: () => setYear(otherYear)
+      }) : null
+    ]
+  }) : null
   return jsxs('div', {
     ref: rootRef,
     className: 'hw-root',
@@ -5589,7 +5653,10 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                   })
                 }, id))
               }),
-              jsxs('div', {
+              railed ? jsx('div', {
+                style: { display: 'flex', justifyContent: 'flex-end', color: c.ink },
+                children: closeButton
+              }) : jsxs('div', {
                 style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, color: c.ink },
                 children: [
                   jsxs('div', {
@@ -5608,7 +5675,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                           jsx('span', { key: 'more', 'aria-hidden': true, style: { flexShrink: 0 }, children: '▾' })
                         ]
                       }),
-                      menu ? jsx(AgentMenu, { c, data, agent, setAgent, onClose: () => setMenu(false), onMachines: () => { setPaused(true); setMachines(true) } }) : null
+                      menu ? jsx(AgentMenu, { c, data, agent, setAgent, onClose: () => setMenu(false), onMachines: openMachines }) : null
                     ]
                   }),
                   jsxs('div', {
@@ -5650,7 +5717,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         children: paused ? '▶' : '❚❚'
                       }) : null,
                       current < last && stageW >= 400 ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', style: quiet, onClick: () => setIndex(last), children: 'Share' }) : null,
-                      jsx('button', { type: 'button', className: 'hw-btn', 'aria-label': 'Close Hermes Wrapped', style: { fontSize: 18, minWidth: 32 }, onClick: () => host.navigate(ROUTE), children: '×' })
+                      closeButton
                     ]
                   })
                 ]
@@ -5658,15 +5725,21 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
             ]
           }),
           machines ? jsx(MachinesSheet, { c, data, year, reload, onClose: () => setMachines(false) }) : null,
-          menu ? jsx('div', {
+          menu && !railed ? jsx('div', {
             'aria-hidden': true,
             style: { position: 'absolute', inset: 0, zIndex: 1 },
             onClick: event => { event.stopPropagation(); setMenu(false) }
           }) : null,
         ]
       }) : null,
+      menu && railed ? jsx('div', {
+        'aria-hidden': true,
+        style: { position: 'absolute', inset: 0, zIndex: 5 },
+        onClick: () => setMenu(false)
+      }) : null,
+      rail,
       gutter >= SIDE_ARROW.room && current > 0 ? jsx(SideArrow, { c, side: 'left', offset: gutter, onClick: () => go(-1) }) : null,
-      gutter >= SIDE_ARROW.room && current < last ? jsx(SideArrow, { c, side: 'right', offset: gutter, onClick: () => go(1) }) : null
+      rightRoom >= SIDE_ARROW.room && current < last ? jsx(SideArrow, { c, side: 'right', offset: rightRoom, onClick: () => go(1) }) : null
     ]
   })
 }
@@ -5746,6 +5819,14 @@ function SideArrow({ c, side, offset, onClick }) {
       children: jsx('path', { d: next ? 'M6 3l5 5-5 5' : 'M10 3 5 8l5 5' })
     })
   })
+}
+
+function railAgentLabel(data, agent) {
+  if (agent) return agent
+  const extra = (data.machines || []).length
+  if (extra) return `${extra + 1} machines`
+  const agents = (data.available_agents || []).length
+  return agents > 1 ? `${agents} agents` : 'This machine'
 }
 
 function pickerLabel(data, agent, short = false) {
