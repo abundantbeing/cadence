@@ -4701,6 +4701,25 @@ function noiseBuffer(audio) {
   return buffer
 }
 
+function scoreChance(b, i) {
+  const x = Math.sin(b * 12.9898 + i * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
+function roomBuffer(audio, seconds) {
+  const length = Math.floor(audio.sampleRate * seconds)
+  const buffer = audio.createBuffer(2, length, audio.sampleRate)
+  let seed = 11
+  for (let side = 0; side < 2; side += 1) {
+    const channel = buffer.getChannelData(side)
+    for (let i = 0; i < length; i += 1) {
+      seed = (seed * 16807) % 2147483647
+      channel[i] = ((seed / 2147483647) * 2 - 1) * Math.pow(1 - i / length, 3)
+    }
+  }
+  return buffer
+}
+
 function scoreKit(audio, out, mood) {
   const noise = noiseBuffer(audio)
   const bus = audio.createGain()
@@ -4710,6 +4729,31 @@ function scoreKit(audio, out, mood) {
   squash.ratio.value = 4
   bus.connect(squash)
   squash.connect(out)
+  const room = audio.createConvolver()
+  room.buffer = roomBuffer(audio, 3.2)
+  const roomLevel = audio.createGain()
+  roomLevel.gain.value = 0.55
+  room.connect(roomLevel)
+  roomLevel.connect(bus)
+  const echo = audio.createDelay(2)
+  echo.delayTime.value = (60 / mood.bpm) * 0.75
+  const echoBack = audio.createGain()
+  echoBack.gain.value = 0.38
+  echo.connect(echoBack)
+  echoBack.connect(echo)
+  echo.connect(room)
+  const wet = (node, level, delayed) => {
+    const send = audio.createGain()
+    send.gain.value = level
+    node.connect(send)
+    send.connect(delayed ? echo : room)
+  }
+  const envelope = (amp, at, rise, level, length, release) => {
+    amp.gain.setValueAtTime(0.0001, at)
+    amp.gain.exponentialRampToValueAtTime(level, at + rise)
+    amp.gain.setValueAtTime(level, at + Math.max(rise, length - release))
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + length)
+  }
   const tone = (type, freq, at, length, level, cutoff) => {
     const osc = audio.createOscillator()
     const amp = audio.createGain()
@@ -4743,81 +4787,119 @@ function scoreKit(audio, out, mood) {
     amp.connect(bus)
     src.start(at)
     src.stop(at + length + 0.05)
+    return amp
   }
-  const kick = (at, level = 0.9) => {
+  const choir = (notes, at, length, level, open) => {
+    const amp = audio.createGain()
+    const vowels = [[open ? 780 : 520, 0.9], [open ? 1180 : 880, 0.55], [2600, 0.12]].map(([freq, gain]) => {
+      const filter = audio.createBiquadFilter()
+      const share = audio.createGain()
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(freq, at)
+      filter.Q.value = 5
+      share.gain.value = gain
+      filter.connect(share)
+      share.connect(amp)
+      return filter
+    })
+    const end = at + length + 1.6
+    notes.forEach(n => [-9, 0, 9].forEach(cents => {
+      const osc = audio.createOscillator()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(midiHz(n), at)
+      osc.detune.setValueAtTime(cents, at)
+      vowels.forEach(filter => osc.connect(filter))
+      osc.start(at)
+      osc.stop(end + 0.05)
+    }))
+    envelope(amp, at, Math.min(0.5, length * 0.25), level, length + 1.6, 1.8)
+    amp.connect(bus)
+    wet(amp, 0.9)
+  }
+  const drop = (n, at, level, side) => {
     const osc = audio.createOscillator()
     const amp = audio.createGain()
-    osc.frequency.setValueAtTime(mood.feel === 'heavy' ? 140 : 120, at)
-    osc.frequency.exponentialRampToValueAtTime(42, at + 0.14)
+    const pan = audio.createStereoPanner()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(midiHz(n), at)
+    amp.gain.setValueAtTime(0.0001, at)
+    amp.gain.exponentialRampToValueAtTime(level, at + 0.004)
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.7)
+    pan.pan.setValueAtTime(side, at)
+    osc.connect(amp)
+    amp.connect(pan)
+    pan.connect(bus)
+    wet(pan, 0.6, true)
+    osc.start(at)
+    osc.stop(at + 0.75)
+  }
+  const thump = (at, level = 0.6) => {
+    const osc = audio.createOscillator()
+    const amp = audio.createGain()
+    osc.frequency.setValueAtTime(mood.feel === 'heavy' ? 110 : 90, at)
+    osc.frequency.exponentialRampToValueAtTime(42, at + 0.22)
     amp.gain.setValueAtTime(level, at)
-    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.32)
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + 0.6)
     osc.connect(amp)
     amp.connect(bus)
+    wet(amp, 0.3)
     osc.start(at)
-    osc.stop(at + 0.36)
+    osc.stop(at + 0.65)
+    wet(hiss(at, 0.12, level * 0.25, 'lowpass', 500), 0.4)
   }
+  const kick = (at, level = 0.9) => thump(at, level)
   const snare = (at, level = 0.32) => hiss(at, 0.18, level, 'bandpass', 1800)
   const hat = (at, level = 0.1) => hiss(at, 0.05, level, 'highpass', 7000)
   const impact = at => {
-    kick(at, 1)
-    hiss(at, 1.2, 0.22, 'lowpass', 2400, 120)
-    tone('sine', midiHz(mood.root - 12), at, 1.4, 0.5, 300)
+    thump(at, 1)
+    wet(hiss(at, 1.4, 0.2, 'lowpass', 2400, 120), 0.7)
+    tone('sine', midiHz(mood.root - 12), at, 1.6, 0.45, 300)
   }
-  const whoosh = at => hiss(at - 0.25, 0.4, 0.12, 'bandpass', 600, 5000)
-  const riser = (at, length) => hiss(at - length, length, 0.16, 'bandpass', 300, 9000)
+  const whoosh = at => wet(hiss(at - 0.25, 0.4, 0.1, 'bandpass', 600, 5000), 0.5)
+  const riser = (at, length) => hiss(at - length, length, 0.14, 'bandpass', 300, 9000)
   const note = degree => {
     const octave = Math.floor(degree / mood.scale.length)
     const step = ((degree % mood.scale.length) + mood.scale.length) % mood.scale.length
     return mood.root + 12 * octave + mood.scale[step]
   }
-  return { bus, tone, hiss, kick, snare, hat, impact, whoosh, riser, note }
+  const bloom = at => {
+    ;[9, 7, 4, 2, 0, -3].forEach((degree, i) => drop(note(degree) + 24, at + i * 0.06, 0.09 - i * 0.008, i % 2 ? 0.5 : -0.5))
+  }
+  return { bus, tone, hiss, kick, snare, hat, impact, whoosh, riser, note, choir, drop, thump, bloom }
 }
 
-const SCORE_PROGRESSION = [0, 5, 3, 4]
+const SCORE_SHAPES = { minor: [0, 5, 3, 6], major: [0, 5, 1, 4] }
+const SCORE_SPAN = 8
+const SCORE_RAIN = [0, 2, 4, 7, 9]
 
 function scoreBeat(kit, mood, b, at, beat, part) {
-  const { tone, kick, snare, hat, note } = kit
-  const inIntro = part === 'intro'
-  const inFinale = part === 'finale'
-  const bar = Math.floor(b / 4)
-  const chord = SCORE_PROGRESSION[bar % SCORE_PROGRESSION.length]
-  const pos = b % 4
+  const { tone, hat, note, choir, drop, thump } = kit
+  const shape = mood.scale[2] === 3 ? SCORE_SHAPES.minor : SCORE_SHAPES.major
+  const chord = shape[Math.floor(b / SCORE_SPAN) % shape.length]
+  const pos = b % SCORE_SPAN
+  const drive = mood.feel === 'house' || mood.feel === 'heavy'
   if (pos === 0) {
-    const pad = inFinale ? 4 : 1
-    ;[0, 2, 4].forEach(offset => tone(mood.lead === 'sawtooth' ? 'sawtooth' : 'triangle', midiHz(note(chord + offset) + 12), at, beat * 4 * pad, 0.05, inIntro ? 900 : 2200))
-    tone('sine', midiHz(note(chord) - 12), at, beat * 3.6, 0.22, 400)
+    const voices = [note(chord), note(chord + 2), note(chord + 4)].map(n => n + 12)
+    if (part === 'finale') voices.push(note(chord) + 24)
+    choir(voices, at, beat * SCORE_SPAN, part === 'intro' ? 0.05 : 0.065, part !== 'intro')
+    tone('sine', midiHz(note(chord) - 12), at, beat * SCORE_SPAN, 0.16, 300)
   }
-  if (inIntro || inFinale) {
-    if (pos === 0 && !inFinale) hat(at, 0.05)
-    return
+  const density = part === 'groove' ? 0.34 : part === 'intro' ? 0.24 : 0.14
+  for (let i = 0; i < 4; i += 1) {
+    if (scoreChance(b, i) >= density) continue
+    const pick = SCORE_RAIN[Math.floor(scoreChance(b, i + 9) * SCORE_RAIN.length)]
+    drop(note(chord + pick) + 24, at + (i * beat) / 4, 0.04 + 0.04 * scoreChance(b, i + 3), scoreChance(b, i + 5) * 1.4 - 0.7)
   }
-  if (mood.feel === 'house') {
-    kick(at)
-    hat(at + beat / 2, 0.12)
-    if (pos % 2 === 1) snare(at, 0.26)
-    tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.4, 0.12, 700)
-  } else if (mood.feel === 'heavy') {
-    kick(at)
-    kick(at + beat / 2, 0.6)
-    if (pos % 2 === 1) snare(at, 0.4)
-    hat(at + beat / 4, 0.08)
-    hat(at + (beat * 3) / 4, 0.08)
-    tone('sawtooth', midiHz(note(chord) - 12), at, beat * 0.45, 0.16, 500)
-    tone('sawtooth', midiHz(note(chord) - 12), at + beat / 2, beat * 0.45, 0.14, 500)
-  } else if (mood.feel === 'lofi') {
-    if (pos === 0 || (pos === 2 && b % 8 !== 2)) kick(at, 0.7)
-    if (pos % 2 === 1) snare(at, 0.2)
-    hat(at, 0.06)
-    hat(at + beat * 0.6, 0.05)
-    if (pos === 0 || pos === 2) tone('triangle', midiHz(note(chord + [4, 2][pos / 2]) + 12), at + beat * 0.1, beat * 1.4, 0.06, 1600)
+  if (part !== 'groove') return
+  if (drive) {
+    thump(at, 0.55)
+    hat(at + beat / 2, 0.04)
+    tone('sawtooth', midiHz(note(chord)), at, beat * 0.3, 0.045, 900)
   } else {
-    if (pos % 2 === 0) kick(at, 0.8)
-    if (pos % 2 === 1) snare(at, 0.24)
-    hat(at + beat / 2, 0.08)
-    const arp = [0, 2, 4, 7]
-    for (let i = 0; i < 4; i += 1) {
-      tone(mood.lead, midiHz(note(chord + arp[(b * 4 + i) % 4]) + 12), at + (i * beat) / 4, beat / 4, mood.feel === 'bright' ? 0.05 : 0.04, mood.feel === 'bright' ? 3200 : 2400)
-    }
+    if (pos % 4 === 0) thump(at, 0.55)
+    if (pos % 4 === 2) thump(at, 0.28)
+    hat(at + beat / 2, 0.025)
+    if (pos % 2 === 0) tone('sawtooth', midiHz(note(chord)), at, beat * 0.35, 0.04, 800)
   }
 }
 
