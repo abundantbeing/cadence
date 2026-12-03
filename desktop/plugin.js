@@ -4989,6 +4989,7 @@ function createStoryMusic(initialMood) {
   }
   return {
     get started() { return Boolean(audio) },
+    get playing() { return Boolean(audio) && audio.state === 'running' && live() },
     get mood() { return mood },
     start() {
       muted = false
@@ -5000,7 +5001,8 @@ function createStoryMusic(initialMood) {
         kit = scoreKit(audio, master, mood)
         timer = setInterval(pump, 120)
         quietly(audio.resume())
-        fade(1.4)
+        fade(0.3)
+        kit.bloom(audio.currentTime + 0.05)
         pump()
         return
       }
@@ -5538,7 +5540,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
   }
   const go = step => setIndex(value => Math.max(0, Math.min(last, value + step)))
   const wake = () => {
-    if (music && soundRef.current && !music.started) music.start()
+    if (music && soundRef.current && !music.playing) music.start()
   }
   const toggleSound = () => {
     const next = !soundRef.current
@@ -5555,6 +5557,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
   useEffect(() => {
     if (!music) return undefined
     liveMusic.current = music
+    if (soundRef.current) music.start()
     const onVisible = () => music.setAway(document.hidden)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
