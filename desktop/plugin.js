@@ -6021,26 +6021,20 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                     ]
                   }),
                   jsxs('div', {
-                    style: { display: 'flex', alignItems: 'center', gap: 4 },
+                    style: { position: 'relative', display: 'flex', alignItems: 'center', gap: 4 },
                     children: [
                       otherYear ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', 'aria-label': `Show ${otherYear}`, style: quiet, onClick: () => setYear(otherYear), children: String(otherYear) }) : null,
-                      music ? jsxs('div', {
-                        style: { position: 'relative' },
-                        children: [
-                          jsx('button', {
-                            type: 'button',
-                            className: 'hw-btn hw-sound',
-                            'aria-haspopup': 'menu',
-                            'aria-expanded': tunes,
-                            'aria-pressed': sound,
-                            'aria-label': sound ? `Playing ${tune.label}. Choose a song or mute` : 'Muted. Choose a song or unmute',
-                            title: sound ? `Playing ${tune.label}` : 'Muted',
-                            style: { color: sound ? c.ink : c.soft, minWidth: 32, padding: 0 },
-                            onClick: () => { setMenu(false); setTunes(value => !value) },
-                            children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
-                          }),
-                          tunes ? jsx(SoundMenu, { c, song, chooseSong, sound, toggleSound, onClose: () => setTunes(false) }) : null
-                        ]
+                      music ? jsx('button', {
+                        type: 'button',
+                        className: 'hw-btn hw-sound',
+                        'aria-haspopup': 'menu',
+                        'aria-expanded': tunes,
+                        'aria-pressed': sound,
+                        'aria-label': sound ? `Playing ${tune.label}. Choose a song or mute` : 'Muted. Choose a song or unmute',
+                        title: sound ? `Playing ${tune.label}` : 'Muted',
+                        style: { color: sound ? c.ink : c.soft, minWidth: 32, padding: 0 },
+                        onClick: () => { setMenu(false); setTunes(value => !value) },
+                        children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
                       }) : null,
                       jsx('button', {
                         type: 'button',
@@ -6067,7 +6061,8 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         children: paused ? '▶' : '❚❚'
                       }) : null,
                       current < last && stageW >= 400 ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', style: quiet, onClick: () => setIndex(last), children: 'Share' }) : null,
-                      closeButton
+                      closeButton,
+                      music && tunes ? jsx(SoundMenu, { c, song, chooseSong, sound, toggleSound, onClose: () => setTunes(false) }) : null
                     ]
                   })
                 ]
