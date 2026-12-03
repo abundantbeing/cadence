@@ -548,5 +548,106 @@ class MachineTests(unittest.TestCase):
             wrapped.remove_machine("vps", year=2026, folder=self.folder)
 
 
+class ReadAheadTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cache = self.root / "cache"
+        self.today = date(2026, 12, 2)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _store(self, name: str, *, index: bool = False, rows: int = 30) -> Path:
+        store = _Store(self.root / f"{name}.db")
+        if index:
+            store.conn.execute("CREATE INDEX idx_messages_session ON messages(session_id, timestamp)")
+        store.session("a", repo="/w/cadence")
+        store.session("b", source="telegram")
+        for n in range(rows):
+            when = datetime(2026, 1 + n % 11, 1 + n % 27, 8 + n % 12, n % 60)
+            sid = "a" if n % 3 else "b"
+            store.say(sid, when, "thank you" if n % 4 == 0 else "wtf is this" if n % 5 == 0 else "ship it")
+            store.act(sid, when, _call("terminal", command="git push origin main"))
+            store.tool(sid, when, "terminal")
+        store.say("a", datetime(2025, 6, 1, 9), "last year")
+        store.close()
+        return store.path
+
+    def _pick(self, report: dict) -> tuple:
+        return (
+            report["totals"], report["calendar"], report["mood"], report["shipping"], report["tools"],
+            report["streak"], report["moments"]["longest_stretch"], report["words"],
+        )
+
+    def _read_in_steps(self, **kwargs) -> tuple[dict, int]:
+        out = wrapped._Clock.out
+        step = wrapped.TEXT_STEP
+        wrapped._Clock.out = lambda self: True
+        wrapped.TEXT_STEP = 4
+        try:
+            for calls in range(1, 200):
+                report = recap(today=self.today, cache=self.cache, budget=1, **kwargs)
+                if not report.get("pending"):
+                    return report, calls
+                self.assertGreater(report["progress"], 0)
+                self.assertLess(report["progress"], 1)
+                self.assertEqual(set(report), {"pending", "progress", "year", "plugin_version"})
+        finally:
+            wrapped._Clock.out = out
+            wrapped.TEXT_STEP = step
+        self.fail("the year was never read")
+
+    def test_the_session_index_reads_the_same_year(self) -> None:
+        plain = recap(year=2026, path=self._store("plain"), today=self.today)
+        indexed = recap(year=2026, path=self._store("indexed", index=True), today=self.today)
+        self.assertEqual(self._pick(plain), self._pick(indexed))
+        self.assertEqual(plain["totals"]["previous_year_messages"], 1)
+
+    def test_a_budget_reads_the_year_in_steps(self) -> None:
+        whole = recap(year=2026, path=self._store("whole", index=True), today=self.today)
+        stepped, calls = self._read_in_steps(year=2026, path=self._store("stepped", index=True))
+        self.assertGreater(calls, 3)
+        self.assertEqual(self._pick(whole), self._pick(stepped))
+
+    def test_every_agent_reads_in_steps(self) -> None:
+        stores = [("default", self._store("one", index=True)), ("work", self._store("two", rows=12))]
+        whole = recap(year=2026, today=self.today, stores=stores, machines=self.root / "none")
+        stepped, _calls = self._read_in_steps(year=2026, stores=stores, machines=self.root / "none")
+        self.assertEqual(self._pick(whole), self._pick(stepped))
+        self.assertEqual(whole["agents"], stepped["agents"])
+
+    def test_the_cache_only_reads_new_messages(self) -> None:
+        path = self._store("grow", index=True)
+        first = recap(year=2026, path=path, today=self.today, cache=self.cache)
+        self.assertEqual(first["mood"]["thanks"], 8)
+        conn = sqlite3.connect(path)
+        conn.execute("UPDATE messages SET content = 'ship it' WHERE content = 'thank you'")
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('a', 'user', 'thanks!', ?)",
+            (datetime(2026, 11, 30, 10).timestamp(),),
+        )
+        conn.commit()
+        conn.close()
+        again = recap(year=2026, path=path, today=self.today, cache=self.cache)
+        self.assertEqual(again["mood"]["thanks"], 9)
+        self.assertEqual(again["totals"]["messages"], first["totals"]["messages"] + 1)
+
+    def test_a_replaced_store_is_read_again(self) -> None:
+        path = self._store("swap", index=True)
+        recap(year=2026, path=path, today=self.today, cache=self.cache)
+        path.unlink()
+        self._store("swap", index=True, rows=3)
+        report = recap(year=2026, path=path, today=self.today, cache=self.cache)
+        self.assertEqual(report["mood"]["thanks"], 1)
+        self.assertEqual(report["totals"]["user_messages"], 3)
+
+    def test_the_cache_holds_no_chat_text_or_titles(self) -> None:
+        recap(year=2026, path=self._store("private", index=True), today=self.today, cache=self.cache)
+        saved = "".join(item.read_text() for item in self.cache.iterdir())
+        for secret in ("ship it", "git push origin main", "cadence", "telegram"):
+            self.assertNotIn(secret, saved)
+
+
 if __name__ == "__main__":
     unittest.main()
