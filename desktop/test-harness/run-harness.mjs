@@ -487,6 +487,7 @@ assert(!/power\s*level/i.test(source), 'Wrapped keeps its own wording: the tier 
 assert(/function MoodSide[\s\S]{0,600}?jsx\(Big, \{[^}]*room: \d+/.test(source), 'the Feelings counts fit their half-width card, so the × never runs past the edge')
 assert(/outro\(ctx, c, data, W, H, s, p, pulse, card\) \{[\s\S]{0,240}const room = H - barH/.test(source), 'the video end card shrinks above the GET YOURS bar, so the CADENCE footer is never covered')
 assert(!/colour/i.test(source), 'Wrapped uses American spelling: color, never colour')
+assert(/function ColorChip[\s\S]{0,700}?alignItems: 'center', justifyContent: 'center'[\s\S]{0,200}?className: 'hw-display hw-cap'/.test(source) && /\.hw-cap\{[^}]*text-box:trim-both cap alphabetic/.test(source) && !/function ColorChip[\s\S]{0,900}?padding: `/.test(source), 'the Aa on each color chip is centered on its cap height, never pushed by padding')
 assert(/const TEXTURES = \['dither', 'ascii', 'clean'\]/.test(source) && source.includes("'hw-btn hw-mono hw-texture'"), 'the story keeps a Texture button with a Clean choice, so the dither and ASCII art can always be turned off')
 assert(/texture === 'clean' \? jsx\(Grain/.test(source), 'the Clean texture brings back the plain grain backdrop')
 assert(/jsx\(VideoMaker, \{[^}]*texture: c\.texture/.test(source) && /const fx = videoTexture\(c, W, H, texture\)/.test(source), 'Save video records in the style picked in the share studio')
