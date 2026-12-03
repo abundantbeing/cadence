@@ -895,7 +895,8 @@ const WRAPPED_KEYS = {
   handle: 'hermes.cadence.wrapped.handle',
   agent: 'hermes.cadence.wrapped.agent',
   layout: 'hermes.cadence.wrapped.layout',
-  size: 'hermes.cadence.wrapped.size'
+  size: 'hermes.cadence.wrapped.size',
+  texture: 'hermes.cadence.wrapped.texture'
 }
 const SLIDE_MS = 6500
 const DISPLAY_FAMILY = 'Hermes Wrapped Display'
@@ -4994,10 +4995,28 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
     if (COLORWAYS[stored]) return stored
     return COLORWAYS[data.archetype.colorway] ? data.archetype.colorway : 'blue'
   })
-  const c = palette(colorway)
+  const [texture, setTextureState] = useState(() => {
+    const stored = readKey(WRAPPED_KEYS.texture, '')
+    return TEXTURES.includes(stored) ? stored : 'dither'
+  })
+  const c = { ...palette(colorway), texture }
   const last = slides.length - 1
   const current = Math.min(index, last)
   const [key, Slide] = slides[current]
+  const pointerRef = useRef(null)
+  if (!pointerRef.current) pointerRef.current = createPointer()
+  const pointer = pointerRef.current
+  const tapRef = useRef(null)
+  const wipeRef = useRef({ id: 0, at: current, dir: 1, origin: null })
+  if (wipeRef.current.at !== current) {
+    wipeRef.current = { id: wipeRef.current.id + 1, at: current, dir: current > wipeRef.current.at ? 1 : -1, origin: tapRef.current }
+    tapRef.current = null
+  }
+  const setTexture = next => {
+    setTextureState(next)
+    saveView(WRAPPED_KEYS.texture, next)
+  }
+  const [field, fieldAmount] = SLIDE_FIELD[key] || SLIDE_FIELD.words
   const setColorway = next => {
     setColorwayState(next)
     saveView(WRAPPED_KEYS.colorway, next)
@@ -5033,8 +5052,18 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
   const gutter = full ? 0 : (box.w - stageW) / 2
   const tap = event => {
     const rect = event.currentTarget.getBoundingClientRect()
+    if (rect.width && rect.height) tapRef.current = [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height]
     if (event.clientX - rect.left < rect.width * 0.32) go(-1)
     else go(1)
+  }
+  const onPointerMove = event => {
+    if (stageRef.current) trackPointer(pointer, event, stageRef.current)
+  }
+  const onPointerDown = event => {
+    if (stageRef.current) dropRipple(pointer, event, stageRef.current)
+  }
+  const onPointerOut = event => {
+    if (event.type === 'pointerleave' || event.pointerType !== 'mouse') leavePointer(pointer)
   }
   const otherYear = otherYearOf(year)
   const quiet = { fontSize: 11, padding: '0 8px', color: c.soft }
@@ -5060,9 +5089,15 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
           background: `linear-gradient(160deg, ${c.bg} 0%, ${c.deep} 100%)`, color: c.ink
         },
         onClick: key === 'share' ? undefined : tap,
+        onPointerMove,
+        onPointerDown,
+        onPointerUp: onPointerOut,
+        onPointerCancel: onPointerOut,
+        onPointerLeave: onPointerOut,
         children: [
-          jsx(Grain, { c }),
-          jsx('div', { style: { position: 'absolute', inset: 0 }, children: jsx(Slide, { c, data, colorway, setColorway, wide }) }, key === 'share' ? key : `${key}-${colorway}`),
+          texture === 'clean' ? jsx(Grain, { c }) : jsx(DitherField, { c, mode: field, amount: fieldAmount, pointer, texture }),
+          jsx('div', { style: { position: 'absolute', inset: 0 }, children: jsx(Slide, { c, data, colorway, setColorway, setTexture, wide, pointer }) }, key === 'share' ? key : `${key}-${colorway}`),
+          jsx(DitherWipe, { c, run: wipeRef.current }),
           jsxs('div', {
             style: { position: 'absolute', top: 0, left: 0, right: 0, padding: `${u(3)} ${u(4)} 0`, display: 'flex', flexDirection: 'column', gap: u(2), zIndex: 2 },
             onClick: event => event.stopPropagation(),
@@ -5109,6 +5144,14 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                     style: { display: 'flex', alignItems: 'center', gap: 4 },
                     children: [
                       otherYear ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', 'aria-label': `Show ${otherYear}`, style: quiet, onClick: () => setYear(otherYear), children: String(otherYear) }) : null,
+                      jsx('button', {
+                        type: 'button',
+                        className: 'hw-btn hw-mono hw-texture',
+                        'aria-label': `Texture ${TEXTURE_LABEL[texture]}, change`,
+                        style: { ...quiet, letterSpacing: '.08em', textTransform: 'uppercase', fontSize: 10.5, border: `1px solid ${c.faint}`, borderRadius: 999, padding: '0 9px', minHeight: 26 },
+                        onClick: () => setTexture(TEXTURES[(TEXTURES.indexOf(texture) + 1) % TEXTURES.length]),
+                        children: TEXTURE_LABEL[texture]
+                      }),
                       jsx('button', {
                         type: 'button',
                         className: 'hw-btn',
