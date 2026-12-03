@@ -3929,18 +3929,18 @@ function Swatches({ c, value, onChange }) {
 }
 
 const VIDEO_MOODS = {
-  night: { bpm: 92, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'late-night lo-fi' },
-  dawn: { bpm: 108, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'sunrise pop' },
-  shipper: { bpm: 124, root: 48, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'house', lead: 'sawtooth', label: 'deploy-day house' },
-  conductor: { bpm: 118, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'arp', lead: 'square', label: 'orchestral arpeggios' },
-  polyglot: { bpm: 112, root: 52, scale: [0, 2, 4, 6, 7, 9, 11], feel: 'arp', lead: 'triangle', label: 'dreamy arpeggios' },
-  marathoner: { bpm: 128, root: 43, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'house', lead: 'sawtooth', label: 'endless-run techno' },
-  inventor: { bpm: 120, root: 47, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'arp', lead: 'square', label: 'workshop electro' },
-  diplomat: { bpm: 100, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'warm and bright' },
-  storm: { bpm: 140, root: 40, scale: [0, 1, 3, 5, 7, 8, 10], feel: 'heavy', lead: 'sawtooth', label: 'thunder drums' },
-  seeker: { bpm: 104, root: 49, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'lofi', lead: 'triangle', label: 'curious lo-fi' },
-  orator: { bpm: 96, root: 46, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'spoken-word lo-fi' },
-  teacher: { bpm: 110, root: 48, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'square', label: 'bright and clever' }
+  night: { bpm: 92, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'late-night rain' },
+  dawn: { bpm: 108, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'sunrise choir' },
+  shipper: { bpm: 124, root: 48, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'house', lead: 'sawtooth', label: 'deploy-day pulse' },
+  conductor: { bpm: 118, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'arp', lead: 'square', label: 'cathedral choir' },
+  polyglot: { bpm: 112, root: 52, scale: [0, 2, 4, 6, 7, 9, 11], feel: 'arp', lead: 'triangle', label: 'dreamy digital rain' },
+  marathoner: { bpm: 128, root: 43, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'house', lead: 'sawtooth', label: 'long-run pulse' },
+  inventor: { bpm: 120, root: 47, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'arp', lead: 'square', label: 'workshop rain' },
+  diplomat: { bpm: 100, root: 50, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'triangle', label: 'warm choir' },
+  storm: { bpm: 140, root: 40, scale: [0, 1, 3, 5, 7, 8, 10], feel: 'heavy', lead: 'sawtooth', label: 'thunder choir' },
+  seeker: { bpm: 104, root: 49, scale: [0, 2, 3, 5, 7, 9, 10], feel: 'lofi', lead: 'triangle', label: 'curious rain' },
+  orator: { bpm: 96, root: 46, scale: [0, 2, 3, 5, 7, 8, 10], feel: 'lofi', lead: 'triangle', label: 'low choir' },
+  teacher: { bpm: 110, root: 48, scale: [0, 2, 4, 5, 7, 9, 11], feel: 'bright', lead: 'square', label: 'bright rain' }
 }
 
 const VIDEO_TRANSITIONS = ['punch', 'wipe', 'glitch', 'iris']
