@@ -3931,7 +3931,162 @@ function easeBack(p) {
   return 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2)
 }
 
-function videoBackdrop(c, W, H) {
+const TEXTURE_ASIDE = { dither: 'Pixel dither, moves in video', ascii: 'Text art, moves in video', clean: 'Plain grain' }
+
+const VIDEO_FIELD = {
+  intro: ['rays', 0.8], messages: ['rings', 0.7], calendar: ['waves', 0.55], hour: ['orbit', 0.55], shipping: ['ridge', 0.55], mood: ['bloom', 0.6],
+  model: ['flow', 0.5], pantheon: ['orbit', 0.5], sigil: ['rings', 0.45], archetype: ['bloom', 0.8], ascent: ['ridge', 0.75], outro: ['rays', 0.55]
+}
+
+function videoTexture(c, W, H, texture) {
+  if (texture !== 'dither' && texture !== 'ascii') return null
+  const layer = document.createElement('canvas')
+  layer.width = W
+  layer.height = H
+  const lctx = layer.getContext('2d')
+  if (!lctx) return null
+  const pointer = { ...createPointer(), power: 0 }
+  const fx = { texture, layer, pointer, stamp: '' }
+  const field = (key, t, u, v, aspect) => {
+    const [mode, amount] = VIDEO_FIELD[key] || VIDEO_FIELD.model
+    return fieldAt(pointer, DITHER_MODES[mode], amount, u, v, aspect, t)
+  }
+  if (texture === 'dither') {
+    const cell = Math.max(4, Math.round(Math.min(W, H) / 200))
+    const w = Math.ceil(W / cell)
+    const h = Math.ceil(H / cell)
+    const tile = document.createElement('canvas')
+    tile.width = w
+    tile.height = h
+    const tctx = tile.getContext('2d')
+    if (!tctx) return null
+    const image = tctx.createImageData(w, h)
+    const colors = ditherRamp(c).map(hex => rgb01(hex).map(v => Math.round(v * 255)))
+    fx.cell = cell
+    fx.draw = (key, t) => {
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const rgb = colors[Math.max(0, Math.min(3, Math.floor(field(key, t, x / w, y / h, w / h) * 3 + bayerAt(x, y))))]
+          const i = (y * w + x) * 4
+          image.data[i] = rgb[0]
+          image.data[i + 1] = rgb[1]
+          image.data[i + 2] = rgb[2]
+          image.data[i + 3] = 255
+        }
+      }
+      tctx.putImageData(image, 0, 0)
+      lctx.imageSmoothingEnabled = false
+      lctx.drawImage(tile, 0, 0, w * cell, h * cell)
+    }
+    fx.rate = 30
+    return fx
+  }
+  const cols = 72
+  const cw = W / cols
+  const ch = cw * 1.6
+  const rows = Math.ceil(H / ch)
+  const glyphs = [...new Set(ASCII_FIELD_RAMP.replace(/ /g, ''))]
+  const tones = [rgba(c.ink, 0.12), rgba(c.ink, 0.24), rgba(c.accent, 0.42), rgba(c.accent, 0.7)]
+  const atlas = document.createElement('canvas')
+  atlas.width = Math.ceil(cw * glyphs.length)
+  atlas.height = Math.ceil(ch * tones.length)
+  const actx = atlas.getContext('2d')
+  if (!actx) return null
+  actx.font = `600 ${ch * 0.86}px ${MONO_FONT}`
+  actx.textAlign = 'center'
+  actx.textBaseline = 'middle'
+  tones.forEach((tone, row) => {
+    actx.fillStyle = tone
+    glyphs.forEach((glyph, col) => actx.fillText(glyph, (col + 0.5) * cw, (row + 0.5) * ch))
+  })
+  fx.cell = Math.max(4, Math.round(Math.min(W, H) / 200))
+  fx.draw = (key, t) => {
+    lctx.clearRect(0, 0, W, H)
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        const value = field(key, t, x / cols, (y * ch) / H, W / H)
+        const glyph = ASCII_FIELD_RAMP[Math.min(ASCII_FIELD_RAMP.length - 1, Math.floor(value * ASCII_FIELD_RAMP.length))]
+        if (glyph === ' ') continue
+        const tone = value > 0.7 ? 3 : value > 0.45 ? 2 : value > 0.22 ? 1 : 0
+        lctx.drawImage(atlas, glyphs.indexOf(glyph) * cw, tone * ch, cw, ch, x * cw, y * ch, cw, ch)
+      }
+    }
+  }
+  fx.rate = 15
+  return fx
+}
+
+function paintVideoTexture(ctx, fx, key, t, scene, pulse) {
+  const stamp = `${key}:${Math.floor(t * fx.rate)}`
+  if (fx.stamp !== stamp) {
+    fx.stamp = stamp
+    fx.pointer.power = pulse * 0.35
+    fx.pointer.ripples = scene.start > 0 ? [{ x: 0.5, y: 0.5, at: scene.start - 3.7, power: 0.9 }] : []
+    fx.draw(key, t)
+  }
+  ctx.drawImage(fx.layer, 0, 0)
+}
+
+function ditherDissolve(ctx, fx, p, W, H, c, drawNew) {
+  const cell = fx.cell
+  const w = Math.ceil(W / cell)
+  const h = Math.ceil(H / cell)
+  if (!fx.old) {
+    fx.old = document.createElement('canvas')
+    fx.mask = document.createElement('canvas')
+  }
+  if (fx.old.width !== W || fx.old.height !== H) {
+    fx.old.width = W
+    fx.old.height = H
+  }
+  if (fx.mask.width !== w || fx.mask.height !== h) {
+    fx.mask.width = w
+    fx.mask.height = h
+  }
+  const oldCtx = fx.old.getContext('2d')
+  const maskCtx = fx.mask.getContext('2d')
+  if (!oldCtx || !maskCtx || !ctx.canvas) {
+    drawNew()
+    return
+  }
+  oldCtx.globalCompositeOperation = 'copy'
+  oldCtx.drawImage(ctx.canvas, 0, 0)
+  drawNew()
+  const image = maskCtx.createImageData(w, h)
+  const edge = rgb01(c.accent).map(v => Math.round(v * 255))
+  const reach = p * 1.5
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const dist = Math.hypot((x / w - 0.5) * (w / h), y / h - 0.5) / 0.6
+      const gap = reach - dist - bayerAt(x, y) * 0.5
+      const i = (y * w + x) * 4
+      if (gap < 0) image.data[i + 3] = 255
+      else if (gap < 0.08) {
+        image.data[i] = edge[0]
+        image.data[i + 1] = edge[1]
+        image.data[i + 2] = edge[2]
+        image.data[i + 3] = 254
+      }
+    }
+  }
+  maskCtx.putImageData(image, 0, 0)
+  oldCtx.globalCompositeOperation = 'destination-in'
+  oldCtx.imageSmoothingEnabled = false
+  oldCtx.drawImage(fx.mask, 0, 0, w * cell, h * cell)
+  oldCtx.globalCompositeOperation = 'source-over'
+  ctx.drawImage(fx.old, 0, 0)
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4
+      if (image.data[i + 3] === 254) {
+        ctx.fillStyle = c.accent
+        ctx.fillRect(x * cell, y * cell, cell, cell)
+      }
+    }
+  }
+}
+
+function videoBackdrop(c, W, H, grain = true) {
   const layer = document.createElement('canvas')
   layer.width = W
   layer.height = H
@@ -3941,7 +4096,7 @@ function videoBackdrop(c, W, H) {
   gradient.addColorStop(1, c.deep)
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, W, H)
-  paintGrain(ctx, c, W, H)
+  if (grain) paintGrain(ctx, c, W, H)
   return layer
 }
 
@@ -4446,7 +4601,7 @@ function paintVideoChrome(ctx, c, data, W, H, s) {
 }
 
 function paintVideoFrame(ctx, run, t) {
-  const { plan, data, c, W, H, backdrop, card } = run
+  const { plan, data, c, W, H, backdrop, card, fx } = run
   const s = Math.min(W, H) / 22
   const index = Math.max(0, plan.scenes.findIndex((scene, i) => t >= scene.start && (i === plan.scenes.length - 1 || t < plan.scenes[i + 1].start)))
   const scene = plan.scenes[index]
@@ -4455,13 +4610,15 @@ function paintVideoFrame(ctx, run, t) {
   const pulse = Math.pow(1 - beatPhase, 4)
   const draw = (target, at) => {
     ctx.drawImage(backdrop, 0, 0)
+    if (fx) paintVideoTexture(ctx, fx, scene.key, t, scene, pulse)
     VIDEO_SCENES[target.key](ctx, c, data, W, H, s, at, pulse, card)
   }
   const swap = Math.min(0.42, plan.beat * 0.9)
   if (index > 0 && t - scene.start < swap) {
     const previous = plan.scenes[index - 1]
     draw(previous, 1)
-    paintTransition(ctx, scene.transition, (t - scene.start) / swap, W, H, c, () => draw(scene, local))
+    if (fx && index % 2 === 1) ditherDissolve(ctx, fx, (t - scene.start) / swap, W, H, c, () => draw(scene, local))
+    else paintTransition(ctx, scene.transition, (t - scene.start) / swap, W, H, c, () => draw(scene, local))
   } else {
     draw(scene, local)
   }
@@ -4653,7 +4810,7 @@ function videoFileName(data, size, ext) {
   return `hermes-wrapped-${data.year}-${size}.${ext}`
 }
 
-async function recordWrappedVideo({ canvas, data, colorway, size, handle, onTick, cancelled }) {
+async function recordWrappedVideo({ canvas, data, colorway, size, handle, texture, onTick, cancelled }) {
   const kind = pickVideoType()
   const Audio = typeof AudioContext === 'function' ? AudioContext : typeof webkitAudioContext === 'function' ? webkitAudioContext : null
   if (!kind || !Audio || typeof canvas.captureStream !== 'function') throw new Error('Video needs a newer version of Hermes on this device')
@@ -4663,8 +4820,9 @@ async function recordWrappedVideo({ canvas, data, colorway, size, handle, onTick
   canvas.height = H
   const c = palette(colorway)
   const card = document.createElement('canvas')
-  paintCard(card, { data, colorway, layout: 'poster', size, handle })
-  const run = { plan: videoPlan(data), data, c, W, H, backdrop: videoBackdrop(c, W, H), card }
+  paintCard(card, { data, colorway, layout: 'poster', size, handle, texture })
+  const fx = videoTexture(c, W, H, texture)
+  const run = { plan: videoPlan(data), data, c, W, H, backdrop: videoBackdrop(c, W, H, !fx), card, fx }
   const ctx = canvas.getContext('2d')
   paintVideoFrame(ctx, run, 0)
   const audio = new Audio()
@@ -4704,7 +4862,7 @@ async function recordWrappedVideo({ canvas, data, colorway, size, handle, onTick
   return { blob: new Blob(chunks, { type: kind.type.split(';')[0] }), name: videoFileName(data, size, kind.ext), postable: kind.postable, mood: run.plan.mood.label }
 }
 
-function VideoMaker({ c, data, colorway, size, handle, onClose }) {
+function VideoMaker({ c, data, colorway, size, handle, texture, onClose }) {
   const canvasRef = useRef(null)
   const stopRef = useRef(false)
   const [state, setState] = useState({ phase: 'recording', progress: 0, note: '' })
@@ -4717,6 +4875,7 @@ function VideoMaker({ c, data, colorway, size, handle, onClose }) {
       colorway,
       size,
       handle,
+      texture,
       onTick: progress => { if (live) setState(current => (current.phase === 'recording' ? { ...current, progress } : current)) },
       cancelled: () => stopRef.current
     }).then(result => {
@@ -4954,7 +5113,7 @@ function ShareSlide({ c, data, colorway, setColorway, wide }) {
           })
         ]
       }),
-      filming ? jsx(VideoMaker, { c, data, colorway, size, handle, onClose: () => setFilming(false) }) : null
+      filming ? jsx(VideoMaker, { c, data, colorway, size, handle, texture: c.texture, onClose: () => setFilming(false) }) : null
     ]
   })
 }
@@ -5566,6 +5725,7 @@ export const __cadenceHarness = _harness
       videoSize,
       pickVideoType,
       paintVideoFrame,
-      videoBackdrop
+      videoBackdrop,
+      videoTexture
     }
   : undefined
