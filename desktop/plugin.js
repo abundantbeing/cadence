@@ -3063,15 +3063,22 @@ function PantheonSlide({ c, data }) {
   })
 }
 
-function SigilSlide({ c, data }) {
+function SigilSlide({ c, data, pointer }) {
   const hour = data.peaks.hour
+  const source = useAsciiSource(() => sigilSource(data), data)
   return jsxs('div', {
     className: 'hw-slide',
     style: { alignItems: 'center', textAlign: 'center' },
     children: [
       jsx(Rays, { c, y: 46, opacity: 0.14, count: 24 }),
       jsx('div', { style: { alignSelf: 'stretch' }, children: jsx(Eyebrow, { c, children: 'Your sigil' }) }),
-      jsx('div', { style: { width: u(76), height: u(76), marginTop: u(6) }, children: jsx(Sigil, { c, data, ms: 200 }) }),
+      jsxs('div', {
+        style: { position: 'relative', width: u(76), height: u(76), marginTop: u(6) },
+        children: [
+          textured(c) ? jsx('div', { style: { position: 'absolute', inset: u(-5), opacity: 0.7 }, children: jsx(AsciiArt, { c, source, cols: 64, aspect: 1, pointer, reveal: 1800, style: { height: '100%' } }) }) : null,
+          jsx('div', { style: { position: 'relative', width: '100%', height: '100%' }, children: jsx(Sigil, { c, data, ms: 200 }) })
+        ]
+      }),
       jsx(Line, { c, ms: 1400, style: { marginTop: u(5), fontSize: u(4.6) }, children: 'Drawn from every hour you spent with Hermes.' }),
       jsx(Line, { c, ms: 1700, soft: true, style: { marginTop: u(1.6), fontSize: u(3.1), maxWidth: u(76) }, children: `24 petals for the hours of the day, 12 dots for the months, a ${sigilShape(data).skip === 2 ? 'star for a weekend' : 'ring for a weekday'} habit.${hour ? ` Your longest petal is ${hour.label}.` : ''} No one else has this one.` })
     ]
