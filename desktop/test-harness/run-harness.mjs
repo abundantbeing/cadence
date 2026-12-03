@@ -489,6 +489,7 @@ assert(/outro\(ctx, c, data, W, H, s, p, pulse, card\) \{[\s\S]{0,240}const room
 assert(!/colour/i.test(source), 'Wrapped uses American spelling: color, never colour')
 assert(/const TEXTURES = \['dither', 'ascii', 'clean'\]/.test(source) && source.includes("'hw-btn hw-mono hw-texture'"), 'the story keeps a Texture button with a Clean choice, so the dither and ASCII art can always be turned off')
 assert(/texture === 'clean' \? jsx\(Grain/.test(source), 'the Clean texture brings back the plain grain backdrop')
+assert(/jsx\(VideoMaker, \{[^}]*texture: c\.texture/.test(source) && /const fx = videoTexture\(c, W, H, texture\)/.test(source), 'Save video records in the style picked in the share studio')
 assert(!/outline-offset:\s*[1-9]|outlineOffset: ?[1-9]/.test(source), 'focus and selection rings draw inside their box, so no scrolling panel or edge can clip them')
 assert(!/'aria-label': '(Next|Previous) slide',\s*style: \{ position: 'absolute', (left|right): u\(/.test(source) && source.includes('function SideArrow'), 'slide arrows sit beside the story, never on top of it; phones tap instead')
 assert(!/outlineOffset: [1-9]|\.hw-swatch[^{]*\{[^}]*(translate|outline-offset:[1-9])/.test(source), 'swatch rings stay inside the button, so the scrolling studio never clips them')
