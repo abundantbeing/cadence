@@ -1135,7 +1135,12 @@ function CountUp({ value, duration = 1200, format = fmt }) {
   return format(shown)
 }
 
+function textured(c) {
+  return Boolean(c.texture) && c.texture !== 'clean'
+}
+
 function Rays({ c, x = 50, y = 110, count = 48, opacity = 0.22 }) {
+  if (textured(c)) return null
   const lines = []
   for (let i = 0; i < count; i += 1) {
     const angle = (Math.PI * 2 * i) / count
@@ -1155,6 +1160,7 @@ function Rays({ c, x = 50, y = 110, count = 48, opacity = 0.22 }) {
 }
 
 function Rings({ c, opacity = 0.2 }) {
+  if (textured(c)) return null
   return jsx('svg', {
     'aria-hidden': true,
     viewBox: '0 0 100 100',
@@ -1167,6 +1173,7 @@ function Rings({ c, opacity = 0.2 }) {
 }
 
 function Watermark({ c, text = 'HERMES', top = '62%' }) {
+  if (textured(c)) return null
   return jsx('div', {
     'aria-hidden': true,
     className: 'hw-display hw-fade',
