@@ -2375,7 +2375,9 @@ function paintSigil(ctx, c, data, cx, cy, radius, alpha = 1) {
   ctx.restore()
 }
 
-function IntroSlide({ c, data }) {
+function IntroSlide({ c, data, pointer }) {
+  const year = String(data.year)
+  const source = useAsciiSource(() => textSource(year), year)
   return jsxs('div', {
     className: 'hw-slide',
     style: { justifyContent: 'flex-end' },
@@ -2383,7 +2385,9 @@ function IntroSlide({ c, data }) {
       jsx(Rays, { c, y: 112, opacity: 0.3 }),
       jsx(Watermark, { c, top: '18%' }),
       jsx(Eyebrow, { c, children: `Hermes Wrapped${agentNote(data) ? ` · ${agentNote(data)}` : ''}` }),
-      jsx(Big, { c, size: 40, ms: 120, style: { marginTop: u(2) }, fit: String(data.year), children: String(data.year) }),
+      textured(c)
+        ? jsx('div', { className: 'hw-pop', style: { marginTop: u(2), marginLeft: u(-1.5), marginRight: u(-1.5), ...delay(120) }, children: jsx(AsciiArt, { c, source, cols: 58, aspect: 2.15, pointer, reveal: 1500, label: year }) })
+        : jsx(Big, { c, size: 40, ms: 120, style: { marginTop: u(2) }, fit: year, children: year }),
       jsx(Line, { c, ms: 380, style: { fontSize: u(5.2), marginTop: u(3) }, children: 'Your year with Hermes Agent.' }),
       jsx(Line, { c, ms: 560, soft: true, style: { marginTop: u(1.5) }, children: data.complete ? 'The whole year, read on this machine.' : `So far, through ${niceDate(data.generated_on)}. Read on this machine, never uploaded.` }),
       jsx('div', { className: 'hw-eyebrow hw-pulse', style: { color: c.accent, marginTop: u(9) }, children: 'Tap to begin  →' })
