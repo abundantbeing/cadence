@@ -5598,7 +5598,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         style: { color: c.ink, border: `1px solid ${c.faint}`, padding: '0 10px', gap: 6, maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', fontSize: 10.5, justifyContent: 'flex-start' },
                         onClick: () => setMenu(value => !value),
                         children: [
-                          jsx('span', { key: 'label', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }, children: pickerLabel(data, agent) }),
+                          jsx('span', { key: 'label', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }, children: pickerLabel(data, agent, true) }),
                           jsx('span', { key: 'more', 'aria-hidden': true, style: { flexShrink: 0 }, children: '▾' })
                         ]
                       }),
@@ -5615,7 +5615,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         'aria-label': sound ? 'Sound on, mute' : 'Sound off, play music',
                         'aria-pressed': sound,
                         title: sound ? `Mute the ${mood.label} soundtrack` : `Play the ${mood.label} soundtrack`,
-                        style: { color: sound ? c.ink : c.soft, padding: 0 },
+                        style: { color: sound ? c.ink : c.soft, minWidth: 32, padding: 0 },
                         onClick: toggleSound,
                         children: jsx(SoundIcon, { on: sound, playing: sound && music.started })
                       }) : null,
@@ -5631,6 +5631,7 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         type: 'button',
                         className: 'hw-btn',
                         'aria-label': `Colorway ${c.label}, change`,
+                        style: { minWidth: 32 },
                         onClick: () => setColorway(COLORWAY_ORDER[(COLORWAY_ORDER.indexOf(colorway) + 1) % COLORWAY_ORDER.length]),
                         children: jsx(ColorChip, { option: colorway, width: 24, height: 18, radius: 5, bare: true })
                       }),
@@ -5638,12 +5639,12 @@ function WrappedStory({ data, year, setYear, agent = '', setAgent = () => undefi
                         type: 'button',
                         className: 'hw-btn hw-mono',
                         'aria-label': paused ? 'Play' : 'Pause',
-                        style: { fontSize: 13 },
+                        style: { fontSize: 13, minWidth: 32 },
                         onClick: () => setPaused(value => !value),
                         children: paused ? '▶' : '❚❚'
                       }) : null,
-                      current < last ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', style: quiet, onClick: () => setIndex(last), children: 'Share' }) : null,
-                      jsx('button', { type: 'button', className: 'hw-btn', 'aria-label': 'Close Hermes Wrapped', style: { fontSize: 18 }, onClick: () => host.navigate(ROUTE), children: '×' })
+                      current < last && stageW >= 400 ? jsx('button', { type: 'button', className: 'hw-btn hw-mono', style: quiet, onClick: () => setIndex(last), children: 'Share' }) : null,
+                      jsx('button', { type: 'button', className: 'hw-btn', 'aria-label': 'Close Hermes Wrapped', style: { fontSize: 18, minWidth: 32 }, onClick: () => host.navigate(ROUTE), children: '×' })
                     ]
                   })
                 ]
@@ -5704,11 +5705,11 @@ function SideArrow({ c, side, offset, onClick }) {
   })
 }
 
-function pickerLabel(data, agent) {
+function pickerLabel(data, agent, short = false) {
   if (agent) return agent
   const agents = (data.available_agents || []).length
   const extra = (data.machines || []).length
-  const who = agents > 1 ? `All ${agents} agents` : 'This machine'
+  const who = agents > 1 ? `${short ? '' : 'All '}${agents} agents` : 'This machine'
   return extra ? `${who} · ${extra + 1} machines` : who
 }
 
