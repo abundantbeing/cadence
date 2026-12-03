@@ -54,6 +54,45 @@ function readCli(response) {
   return payload
 }
 
+const READ_BUDGET = '45'
+const READ_ROUNDS = 80
+const READ_TIMEOUTS = 3
+
+function unknownBudget(error) {
+  return /unrecognized arguments: --budget/i.test(String(error && error.message))
+}
+
+function timedOut(error) {
+  return /time ?out|timed out/i.test(String(error && error.message))
+}
+
+async function readInSteps(run, onProgress) {
+  let budget = true
+  let timeouts = 0
+  for (let round = 0; round < READ_ROUNDS; round += 1) {
+    let payload
+    try {
+      payload = await run(budget ? ['--budget', READ_BUDGET] : [])
+    } catch (error) {
+      if (budget && unknownBudget(error)) {
+        budget = false
+        continue
+      }
+      if (budget && timedOut(error) && timeouts < READ_TIMEOUTS) {
+        timeouts += 1
+        if (onProgress) onProgress(null)
+        continue
+      }
+      if (timedOut(error)) throw new Error('Hermes stopped the read before it finished. What was read is saved, so Try again picks up where it stopped.')
+      throw error
+    }
+    if (!payload || !payload.pending) return payload
+    timeouts = 0
+    if (onProgress) onProgress(Number(payload.progress) || 0)
+  }
+  throw new Error('Your year is still being read. What was read is saved, so Try again picks up where it stopped.')
+}
+
 async function remoteMachines() {
   if (typeof host.profileRoutes !== 'function' || typeof host.requestProfile !== 'function') return []
   const seen = new Set()
@@ -65,16 +104,16 @@ async function remoteMachines() {
 }
 
 async function addRemoteMachine(route, year) {
-  const response = await host.requestProfile(
+  const exportOnce = async extra => readCli(await host.requestProfile(
     route,
     'cli.exec',
-    { argv: ['--profile', route.targetProfile, 'cadence', 'wrapped', '--export', '--year', String(year), '--json'], timeout: 90 },
+    { argv: ['--profile', route.targetProfile, 'cadence', 'wrapped', '--export', '--year', String(year), ...extra, '--json'], timeout: 90 },
     95000,
     { spawnPriority: 'foreground' }
-  )
+  ))
   let payload
   try {
-    payload = readCli(response)
+    payload = await readInSteps(exportOnce)
   } catch (error) {
     if (/unrecognized arguments|invalid choice|unknown command|not found/i.test(error.message)) throw new Error('install or update Cadence there first')
     throw error
@@ -5611,8 +5650,9 @@ function WrappedPage() {
   }, [])
   const report = useQuery({
     queryKey: ['cadence', 'wrapped', year, agent],
-    queryFn: () => activity(['wrapped', '--year', String(year), ...agentArgs(agent)]),
-    staleTime: 600000
+    queryFn: () => readInSteps(extra => activity(['wrapped', '--year', String(year), ...agentArgs(agent), ...extra])),
+    staleTime: 600000,
+    retry: false
   })
   const c = palette('blue')
   const pill = (label, onClick) => jsx('button', {
@@ -5630,7 +5670,10 @@ function WrappedPage() {
     })
   }
   if (report.isLoading || !report.data) {
-    return jsx(WrappedMessage, { title: 'Reading your year', body: agent ? `Counting every chat ${agent} had on this machine. Nothing is uploaded.` : 'Counting every chat across all your agents on this machine. Nothing is uploaded.' })
+    return jsx(WrappedMessage, {
+      title: 'Reading your year',
+      body: agent ? `Counting every chat ${agent} had on this machine. Nothing is uploaded.` : 'Counting every chat across all your agents on this machine. Nothing is uploaded.'
+    })
   }
   const data = report.data
   if (data.empty) {

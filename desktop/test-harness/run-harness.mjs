@@ -551,15 +551,15 @@ assert(sheet.textContent.includes('no chats, titles or project names'), 'sheet s
 assert(sheet.textContent.includes(`hermes cadence wrapped --export --year ${defaultYear()}`), 'sheet shows the export command')
 assert(sheet.textContent.includes('old.json') && sheet.textContent.includes('not a Wrapped export'), 'sheet lists skipped files with a reason')
 await waitFor(() => assert(sheet.textContent.includes('1 other machine is connected: vps.'), 'one remote per connection'))
-const wrappedBefore = activityCalls.filter(args => args[0] === 'wrapped' && args.length === 3).length
+const wrappedBefore = activityCalls.filter(args => args[0] === 'wrapped' && args.length === 5 && args[3] === '--budget').length
 fireEvent.click(screen.getByRole('button', { name: 'Add it' }))
 await waitFor(() => assert(sheet.textContent.includes('Added vps.'), 'adding reports the machine'))
 assert(screen.getByRole('button', { name: 'Refresh' }), 'a second press refreshes the machine')
 assert(remoteCalls.length === 1 && remoteCalls[0].route === 'vps' && remoteCalls[0].method === 'cli.exec', 'export runs once on the remote route')
-assert(JSON.stringify(remoteCalls[0].argv) === JSON.stringify(['--profile', 'ops', 'cadence', 'wrapped', '--export', '--year', String(defaultYear()), '--json']), `remote export argv: ${remoteCalls[0].argv}`)
+assert(JSON.stringify(remoteCalls[0].argv) === JSON.stringify(['--profile', 'ops', 'cadence', 'wrapped', '--export', '--year', String(defaultYear()), '--budget', '45', '--json']), `remote export argv: ${remoteCalls[0].argv}`)
 const addCall = activityCalls.find(args => args.includes('--add-json'))
 assert(addCall && JSON.parse(addCall[addCall.indexOf('--add-json') + 1]).machine === 'vps', 'the export is added on this machine')
-await waitFor(() => assert(activityCalls.filter(args => args[0] === 'wrapped' && args.length === 3).length > wrappedBefore, 'adding reloads the Wrapped'))
+await waitFor(() => assert(activityCalls.filter(args => args[0] === 'wrapped' && args.length === 5 && args[3] === '--budget').length > wrappedBefore, 'adding reloads the Wrapped'))
 await waitFor(() => assert(screen.getByRole('dialog').textContent.includes('vps'), 'the added machine is listed'))
 fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
 await waitFor(() => assert(activityCalls.some(args => args.includes('--remove') && args.includes('laptop') && args.includes(String(defaultYear()))), 'remove names the machine and year'))
