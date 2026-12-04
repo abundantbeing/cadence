@@ -88,7 +88,7 @@ hermes plugins install cadence
 hermes plugins enable cadence
 ```
 
-Then turn on the Cadence desktop page in Plugins & skills, then Plugins (Capabilities, then Plugins, in the classic look). It appears in the sidebar and in the command palette as Open Cadence.
+Then turn on the Cadence desktop page in Hermes Market, then Plugins (Capabilities, then Plugins, in the classic look and on Hermes 0.23.6 and earlier). It appears in the sidebar and in the command palette as Open Cadence.
 
 ## Commands
 
